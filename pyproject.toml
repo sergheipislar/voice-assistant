@@ -1,0 +1,109 @@
+[project]
+name = "voice-assistant"
+version = "0.1.0"
+description = "Control the PC by voice: stage 1 types what you say into the focused window."
+requires-python = "==3.12.*"
+dependencies = [
+    "pydantic==2.14.3",
+]
+
+[project.scripts]
+voice-assistant = "assistant.main:main"
+
+[dependency-groups]
+dev = [
+    "ruff==0.17.6",
+    "mypy==2.4.1",
+    "import-linter==2.17",
+    "pytest==9.2.0",
+    "pre-commit==4.7.0",
+]
+
+[build-system]
+requires = ["uv_build>=0.11.28,<0.12"]
+build-backend = "uv_build"
+
+[tool.uv.build-backend]
+module-name = "assistant"
+module-root = ""
+
+[tool.ruff]
+line-length = 120
+target-version = "py312"
+# Installed BMAD tooling, not project code.
+extend-exclude = [".claude", "_bmad", "_bmad-output"]
+
+[tool.ruff.lint]
+# PLR1702 (nesting depth) is a preview rule: enable preview, but apply only the preview rules listed here.
+preview = true
+explicit-preview-rules = true
+select = [
+    "E", "F", "W",     # pycodestyle + pyflakes
+    "I",               # import sorting
+    "B",               # bugbear
+    "UP",              # modern syntax for 3.12
+    "SIM",             # simplifications
+    "N",               # naming
+    "C901",            # complexity
+    "PLR0912",         # too many branches
+    "PLR0913",         # too many arguments in total
+    "PLR0917",         # too many positional arguments (preview)
+    "PLR0915",         # too many statements (proxy for ~30-line functions)
+    "PLR1702",         # too many nested blocks
+    "RET",             # early-return style
+]
+
+[tool.ruff.lint.mccabe]
+max-complexity = 8
+
+[tool.ruff.lint.pylint]
+max-args = 6                 # total; `self` is not counted
+max-positional-args = 4
+max-branches = 8
+max-statements = 25
+max-nested-blocks = 3
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["PLR0913", "PLR0917"]   # parametrized tests take many arguments
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.mypy]
+strict = true
+plugins = ["pydantic.mypy"]
+
+[tool.importlinter]
+root_package = "assistant"
+# Needed so a contract can name a module outside the project, such as tkinter.
+include_external_packages = true
+
+# Dependency direction: ARCHITECTURE-SPINE.md, AD-1 and its import diagram.
+[[tool.importlinter.contracts]]
+name = "core imports no adapter and not main"
+type = "forbidden"
+source_modules = ["assistant.core"]
+forbidden_modules = ["assistant.adapters", "assistant.main"]
+
+[[tool.importlinter.contracts]]
+name = "ubuntu and windows adapters never import each other"
+type = "independence"
+modules = ["assistant.adapters.ubuntu", "assistant.adapters.windows"]
+
+[[tool.importlinter.contracts]]
+name = "shared adapters import neither ubuntu nor windows"
+type = "forbidden"
+source_modules = ["assistant.adapters.shared"]
+forbidden_modules = ["assistant.adapters.ubuntu", "assistant.adapters.windows"]
+
+[[tool.importlinter.contracts]]
+name = "adapters never import main"
+type = "forbidden"
+source_modules = ["assistant.adapters"]
+forbidden_modules = ["assistant.main"]
+
+[[tool.importlinter.contracts]]
+name = "core never imports tkinter"
+type = "forbidden"
+source_modules = ["assistant.core"]
+forbidden_modules = ["tkinter"]
