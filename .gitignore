@@ -1,0 +1,15 @@
+.venv/
+__pycache__/
+client/node_modules/
+client/dist/
+*.db
+
+# Personal Claude Code settings
+.claude/settings.local.json
+
+# BMAD framework (regenerable via: npx bmad-method install)
+/_bmad/
+.claude/skills/bmad-*/
+
+# PyCharm project settings
+.idea/
