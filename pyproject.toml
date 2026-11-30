@@ -5,6 +5,7 @@ description = "Control the PC by voice: stage 1 types what you say into the focu
 requires-python = "==3.12.*"
 dependencies = [
     "pydantic==2.14.3",
+    "python-xlib==0.33 ; sys_platform == 'linux'",
 ]
 
 [project.scripts]
@@ -17,6 +18,7 @@ dev = [
     "import-linter==2.17",
     "pytest==9.2.0",
     "pre-commit==4.7.0",
+    "types-python-xlib==0.33.0.20261122",
 ]
 
 [build-system]
@@ -107,3 +109,9 @@ name = "core never imports tkinter"
 type = "forbidden"
 source_modules = ["assistant.core"]
 forbidden_modules = ["tkinter"]
+
+[[tool.importlinter.contracts]]
+name = "core never imports Xlib"
+type = "forbidden"
+source_modules = ["assistant.core"]
+forbidden_modules = ["Xlib"]

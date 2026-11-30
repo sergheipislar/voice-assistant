@@ -3,6 +3,8 @@
 from dataclasses import dataclass
 from typing import Literal
 
+type Key = Literal["space", "pause"]
+
 
 @dataclass(frozen=True)
 class TimerFired:
@@ -13,12 +15,12 @@ class TimerFired:
 
 @dataclass(frozen=True)
 class KeyDown:
-    key: Literal["space", "pause"]
+    key: Key
 
 
 @dataclass(frozen=True)
 class KeyUp:
-    key: Literal["space", "pause"]
+    key: Key
 
 
 @dataclass(frozen=True)

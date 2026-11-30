@@ -1,4 +1,5 @@
 import queue
+import sys
 
 import pytest
 from fakes import FakeClock, FakeDelivery, FakeListener, FakeMicrophone, FakeRecognizer, Post
@@ -7,6 +8,9 @@ from assistant.core.loop import CoreLoop
 from assistant.core.messages import InboxMessage
 from assistant.core.ports import Ports
 from assistant.core.settings import Settings
+
+# python-xlib is installed only on Linux.
+collect_ignore = [] if sys.platform == "linux" else ["test_ubuntu_keys.py"]
 
 
 @pytest.fixture
