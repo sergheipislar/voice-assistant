@@ -5,6 +5,13 @@ description = "Control the PC by voice: stage 1 types what you say into the focu
 requires-python = "==3.12.*"
 dependencies = [
     "pydantic==2.14.3",
+    "faster-whisper==1.2.1",
+    "ctranslate2==4.9.1",
+    "onnxruntime==1.32.0",
+    # faster-whisper 1.2.1 calls av.open(metadata_errors=...), which PyAV 19 removed.
+    "av==18.0.0",
+    "sounddevice==0.5.6",
+    "numpy==2.5.5",
     "python-xlib==0.33 ; sys_platform == 'linux'",
 ]
 
@@ -75,6 +82,11 @@ testpaths = ["tests"]
 strict = true
 plugins = ["pydantic.mypy"]
 
+# Neither ships type hints.
+[[tool.mypy.overrides]]
+module = ["faster_whisper", "faster_whisper.*", "sounddevice"]
+ignore_missing_imports = true
+
 [tool.importlinter]
 root_package = "assistant"
 # Needed so a contract can name a module outside the project, such as tkinter.
@@ -115,3 +127,20 @@ name = "core never imports Xlib"
 type = "forbidden"
 source_modules = ["assistant.core"]
 forbidden_modules = ["Xlib"]
+
+# Speech recognition and sound stay in their adapters: ARCHITECTURE-SPINE.md, AD-8.
+[[tool.importlinter.contracts]]
+name = "only the Whisper and microphone adapters import faster_whisper"
+type = "forbidden"
+source_modules = ["assistant"]
+forbidden_modules = ["faster_whisper"]
+ignore_imports = [
+    "assistant.adapters.shared.whisper -> faster_whisper",
+    "assistant.adapters.shared.microphone -> faster_whisper",
+]
+
+[[tool.importlinter.contracts]]
+name = "core never imports faster_whisper, sounddevice or numpy"
+type = "forbidden"
+source_modules = ["assistant.core"]
+forbidden_modules = ["faster_whisper", "sounddevice", "numpy"]

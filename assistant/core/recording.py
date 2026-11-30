@@ -56,6 +56,7 @@ class Recording:
             case SpeechSecond():
                 self._push_back_silence_stop()
             case MicFailed():
+                # Comes only instead of `MicOpened`, so no silence or cap timer is running yet: AD-8.
                 logger.warning("microphone failed: %s", message.reason)
                 self.is_recording = False
                 self._events.announce(Error(message.reason))
