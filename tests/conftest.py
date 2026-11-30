@@ -1,10 +1,12 @@
 import queue
 
 import pytest
-from fakes import FakeClock
+from fakes import FakeClock, FakeDelivery, FakeListener, FakeMicrophone, FakeRecognizer, Post
 
 from assistant.core.loop import CoreLoop
 from assistant.core.messages import InboxMessage
+from assistant.core.ports import Ports
+from assistant.core.settings import Settings
 
 
 @pytest.fixture
@@ -18,5 +20,50 @@ def fake_clock(inbox: queue.Queue[InboxMessage]) -> FakeClock:
 
 
 @pytest.fixture
-def core_loop(inbox: queue.Queue[InboxMessage], fake_clock: FakeClock) -> CoreLoop:
-    return CoreLoop(inbox, fake_clock)
+def fake_microphone() -> FakeMicrophone:
+    return FakeMicrophone()
+
+
+@pytest.fixture
+def fake_recognizer() -> FakeRecognizer:
+    return FakeRecognizer()
+
+
+@pytest.fixture
+def fake_delivery() -> FakeDelivery:
+    return FakeDelivery()
+
+
+@pytest.fixture
+def settings() -> Settings:
+    return Settings()
+
+
+@pytest.fixture
+def core_loop(
+    inbox: queue.Queue[InboxMessage],
+    settings: Settings,
+    fake_clock: FakeClock,
+    fake_microphone: FakeMicrophone,
+    fake_recognizer: FakeRecognizer,
+    fake_delivery: FakeDelivery,
+) -> CoreLoop:
+    ports = Ports(clock=fake_clock, microphone=fake_microphone, recognizer=fake_recognizer, delivery=fake_delivery)
+    return CoreLoop(inbox, ports, settings)
+
+
+@pytest.fixture
+def listener(core_loop: CoreLoop) -> FakeListener:
+    return FakeListener(core_loop.events.subscribe())
+
+
+@pytest.fixture
+def post(inbox: queue.Queue[InboxMessage], core_loop: CoreLoop) -> Post:
+    """Puts messages on the inbox, then lets the core handle everything waiting there."""
+
+    def post_and_handle(*messages: InboxMessage) -> None:
+        for message in messages:
+            inbox.put(message)
+        core_loop.handle_waiting_messages()
+
+    return post_and_handle

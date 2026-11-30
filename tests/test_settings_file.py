@@ -30,6 +30,9 @@ def test_setting_in_the_file_overrides_its_default(tmp_path: Path) -> None:
         pytest.param("log_level = 10\n", "log_level", id="wrong type"),
         pytest.param('log_level = "LOUD"\n', "log_level", id="value not allowed"),
         pytest.param('log_level = "DEBUG\n', "line 1", id="bad toml"),
+        pytest.param("hold_seconds = 0\n", "hold_seconds", id="zero seconds"),
+        pytest.param("silence_stop_seconds = -1.0\n", "silence_stop_seconds", id="negative seconds"),
+        pytest.param("recording_cap_seconds = inf\n", "recording_cap_seconds", id="infinite seconds"),
     ],
 )
 def test_invalid_settings_file_is_rejected_naming_the_problem(

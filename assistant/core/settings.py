@@ -1,8 +1,11 @@
 """Every setting with its default; the settings file holds only overrides (AD-9)."""
 
-from typing import Literal
+from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
+
+# TOML allows `inf`, which would schedule a timer that never fires.
+type Seconds = Annotated[float, Field(gt=0, allow_inf_nan=False)]
 
 
 class Settings(BaseModel):
@@ -10,3 +13,6 @@ class Settings(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"] = "INFO"
+    hold_seconds: Seconds = 0.5
+    silence_stop_seconds: Seconds = 15.0
+    recording_cap_seconds: Seconds = 300.0

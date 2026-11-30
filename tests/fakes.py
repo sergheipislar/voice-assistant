@@ -2,8 +2,14 @@
 
 import queue
 from dataclasses import dataclass, field
+from typing import Protocol
 
+from assistant.core.events import OutgoingEvent
 from assistant.core.messages import InboxMessage, TimerFired
+
+
+class Post(Protocol):
+    def __call__(self, *messages: InboxMessage) -> None: ...
 
 
 @dataclass
@@ -30,3 +36,70 @@ class FakeClock:
         for _, name in due_names:
             _, generation = self.pending.pop(name)
             self.inbox.put(TimerFired(name, generation))
+
+
+@dataclass
+class FakeMicrophone:
+    started: list[int] = field(default_factory=list)
+    stopped: list[int] = field(default_factory=list)
+
+    def start(self, recording_number: int) -> None:
+        self.started.append(recording_number)
+
+    def stop(self, recording_number: int) -> None:
+        self.stopped.append(recording_number)
+
+
+@dataclass(frozen=True)
+class TranscribeCall:
+    recording_number: int
+    audio: bytes
+    language: str
+
+
+@dataclass
+class FakeRecognizer:
+    transcribed: list[TranscribeCall] = field(default_factory=list)
+
+    def transcribe(self, recording_number: int, audio: bytes, language: str) -> None:
+        self.transcribed.append(TranscribeCall(recording_number, audio, language))
+
+
+@dataclass(frozen=True)
+class DeliverCall:
+    job_number: int
+    window: object
+    text: str
+
+
+@dataclass
+class FakeDelivery:
+    windows_read: list[int] = field(default_factory=list)
+    delivered: list[DeliverCall] = field(default_factory=list)
+    spaces_typed: int = 0
+    copied: list[str] = field(default_factory=list)
+
+    def read_focused_window(self, recording_number: int) -> None:
+        self.windows_read.append(recording_number)
+
+    def deliver(self, job_number: int, window: object, text: str) -> None:
+        self.delivered.append(DeliverCall(job_number, window, text))
+
+    def type_space(self) -> None:
+        self.spaces_typed += 1
+
+    def copy(self, text: str) -> None:
+        self.copied.append(text)
+
+
+@dataclass
+class FakeListener:
+    """Reads the core's outgoing events from its own queue, as the pop-up or the beeps will (AD-3)."""
+
+    events_queue: queue.Queue[OutgoingEvent]
+
+    def take_events(self) -> list[OutgoingEvent]:
+        events: list[OutgoingEvent] = []
+        while not self.events_queue.empty():
+            events.append(self.events_queue.get_nowait())
+        return events

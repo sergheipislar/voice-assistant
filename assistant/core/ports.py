@@ -1,5 +1,6 @@
 """Interfaces the core owns and adapters implement (AD-1). Calls never block (AD-2)."""
 
+from dataclasses import dataclass
 from typing import Protocol
 
 
@@ -15,3 +16,41 @@ class ClockPort(Protocol):
         ...
 
     def cancel(self, name: str) -> None: ...
+
+
+class MicrophonePort(Protocol):
+    """Answers with `MicOpened` or `MicFailed`, then `SpeechSecond`s, then one `RecordingAudio` after `stop` (AD-8)."""
+
+    def start(self, recording_number: int) -> None: ...
+
+    def stop(self, recording_number: int) -> None: ...
+
+
+class RecognizerPort(Protocol):
+    """Whisper. Answers with `TextReady` or `TranscriptionFailed`, and posts `ModelLoaded` once (AD-8)."""
+
+    def transcribe(self, recording_number: int, audio: bytes, language: str) -> None: ...
+
+
+class DeliveryPort(Protocol):
+    """Typing, the focused window and the clipboard (AD-5)."""
+
+    def read_focused_window(self, recording_number: int) -> None:
+        """Answers with `FocusedWindow` at once, never behind typing."""
+        ...
+
+    def deliver(self, job_number: int, window: object, text: str) -> None:
+        """Types only if `window` still has focus. Answers with `Delivered`, `WindowChanged` or `DeliveryFailed`."""
+        ...
+
+    def type_space(self) -> None: ...
+
+    def copy(self, text: str) -> None: ...
+
+
+@dataclass(frozen=True)
+class Ports:
+    clock: ClockPort
+    microphone: MicrophonePort
+    recognizer: RecognizerPort
+    delivery: DeliveryPort
