@@ -1,28 +1,22 @@
 """The Ubuntu keys module against a private, invisible X server (Xvfb), driven by xdotool (AD-11)."""
 
-import contextlib
-import os
 import queue
 import select
-import shutil
 import subprocess
 import threading
 from collections.abc import Iterator
 from dataclasses import dataclass
 
 import pytest
+from x_server import SECONDS_TO_WAIT_FOR_X, needs_x_server, run_until_the_x_server_ends, start_xvfb, xdotool
 from Xlib import XK, X, display
-from Xlib.error import ConnectionClosedError
 from Xlib.protocol import event, rq
 
 from assistant.adapters.ubuntu.keys import UbuntuKeys
 from assistant.core.messages import InboxMessage, KeyDown, KeyUp
 
-pytestmark = pytest.mark.skipif(
-    shutil.which("Xvfb") is None or shutil.which("xdotool") is None, reason="sudo apt install xvfb xdotool"
-)
+pytestmark = needs_x_server
 
-SECONDS_TO_WAIT_FOR_X = 5.0
 INBOX_MARKER: list[InboxMessage] = [KeyDown("pause"), KeyUp("pause"), KeyDown("space"), KeyUp("space")]
 # Keysym names of the keys the tests look for in the window; any other key is "other".
 NAMED_KEYS = ["space", "Pause", "a", "b", "z"]
@@ -78,10 +72,6 @@ class RecordingWindow:
         return self._display.keysym_to_keycode(XK.string_to_keysym(keysym_name))
 
 
-def xdotool(*arguments: str) -> None:
-    subprocess.run(["xdotool", *arguments], check=True)
-
-
 def take_messages_until_marker(inbox: queue.Queue[InboxMessage]) -> list[InboxMessage]:
     """Taps Pause, then Space, which no test ends with; the messages before them are the ones that came before."""
     xdotool("key", "Pause", "key", "space")
@@ -121,7 +111,7 @@ def running_keys() -> Iterator[RunningKeys]:
             inbox: queue.Queue[InboxMessage] = queue.Queue()
             keys = UbuntuKeys(inbox)
             keys_thread = threading.Thread(
-                target=run_keys_until_the_x_server_ends, args=[keys], name="keys", daemon=True
+                target=run_until_the_x_server_ends, args=[keys.run_forever], name="keys", daemon=True
             )
             keys_thread.start()
             wait_until_grabbed(inbox)
@@ -130,23 +120,6 @@ def running_keys() -> Iterator[RunningKeys]:
         xvfb.terminate()
         xvfb.wait()
     keys_thread.join(timeout=SECONDS_TO_WAIT_FOR_X)
-
-
-def start_xvfb() -> tuple[subprocess.Popen[bytes], str]:
-    """Starts Xvfb on a free display number, which it writes to the pipe once it accepts connections."""
-    read_end, write_end = os.pipe()
-    xvfb = subprocess.Popen(
-        ["Xvfb", "-displayfd", str(write_end), "-nolisten", "tcp"], pass_fds=[write_end], stderr=subprocess.DEVNULL
-    )
-    os.close(write_end)
-    with os.fdopen(read_end) as display_number_pipe:
-        display_number = display_number_pipe.readline().strip()
-    return xvfb, f":{display_number}"
-
-
-def run_keys_until_the_x_server_ends(keys: UbuntuKeys) -> None:
-    with contextlib.suppress(ConnectionClosedError):
-        keys.run_forever()
 
 
 @pytest.fixture
@@ -221,6 +194,32 @@ def test_the_programs_own_space_reaches_the_window_unreported(
         WindowKeyEvent("release", "space"),
     ]
     assert take_messages_until_marker(inbox) == []
+
+
+def test_the_programs_own_typed_text_reaches_the_window_unreported(
+    running_keys: RunningKeys, inbox: queue.Queue[InboxMessage], window: RecordingWindow
+) -> None:
+    running_keys.keys.type_text("a b")
+
+    assert presses(window.take_key_events_until_marker()) == ["a", "space", "b"]
+    assert take_messages_until_marker(inbox) == []
+
+
+def test_space_is_grabbed_again_after_xdotool_fails(
+    running_keys: RunningKeys, inbox: queue.Queue[InboxMessage], window: RecordingWindow
+) -> None:
+    def fail_xdotool(*arguments: object, **options: object) -> None:
+        raise subprocess.CalledProcessError(1, ["xdotool"])
+
+    with pytest.MonkeyPatch.context() as monkeypatch:
+        monkeypatch.setattr(subprocess, "run", fail_xdotool)
+        with pytest.raises(subprocess.CalledProcessError):
+            running_keys.keys.type_text("a")
+
+    xdotool("key", "space")
+
+    assert take_messages_until_marker(inbox) == [KeyDown("space"), KeyUp("space")]
+    assert "space" not in presses(window.take_key_events_until_marker())
 
 
 def test_a_key_pressed_while_space_is_down_reaches_the_window_in_order(

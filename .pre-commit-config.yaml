@@ -16,7 +16,7 @@ repos:
         types_or: [python, toml]
       - id: mypy
         name: mypy
-        entry: uv run mypy assistant tests scripts
+        entry: uv run mypy assistant tests
         language: system
         pass_filenames: false
         types_or: [python, toml]

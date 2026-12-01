@@ -1,7 +1,7 @@
 # Ubuntu keys: from a key press to `KeyDown` and `KeyUp`
 
 How the Ubuntu keys module (`assistant/adapters/ubuntu/keys.py`) turns Space and Pause into inbox messages, and
-how it types the space a tap stands for (AD-4). It holds one connection to the X server, read by the keys thread.
+how it injects the keys the program types (AD-4). It holds one connection to the X server, read by the keys thread.
 Space and Pause are grabbed with no modifier and with the Caps Lock and Num Lock variants, so Ctrl, Alt, Super
 or Shift with them passes through to the window untouched. The grab is asynchronous: a synchronous (freezing)
 grab would hide the Space release.
@@ -110,23 +110,30 @@ for is typed only after Space is released, so on Ubuntu it lands after `b`: fast
 and the next letter. A key pressed in the instant between the Space press and the ungrab goes to the keys
 thread and is lost.
 
-## The program's own space
+## The program's own keys
 
 ```mermaid
 sequenceDiagram
     participant Delivery as Delivery worker
-    participant Keys as UbuntuKeys.type_space()
+    participant Keys as UbuntuKeys
     participant X as X server
     participant Window as Focused window
-    Delivery->>Keys: type_space()
+    Delivery->>Keys: type_space(), type_text(text) or press_paste()
     Note over Keys: one injection at a time (lock)
-    Keys->>X: ungrab Space (all lock variants)
-    Keys->>X: XTEST Space press and release
-    X->>Window: KeyPress(space), KeyRelease(space)
-    Keys->>X: grab Space again
-    Keys->>X: sync
-    Keys-->>Delivery: returns: the space is in
+    Keys->>X: ungrab Space (all lock variants), sync
+    alt type_space()
+        Keys->>X: XTEST Space press and release
+    else type_text(text)
+        Keys->>X: xdotool type -- text, on its own connection
+    else press_paste()
+        Keys->>X: xdotool key shift+Insert, on its own connection
+    end
+    X->>Window: the key presses and releases
+    Keys->>X: grab Space again, sync
+    Keys-->>Delivery: returns: the keys are in
 ```
 
-The injected press is not grabbed, so the keys thread never sees it. Its raw release does arrive, and is
-ignored because no Space press was reported before it.
+The injected presses are not grabbed, so the keys thread never sees them. Their raw releases do arrive, and are
+ignored because no Space press was reported before them. The ungrab is synced before xdotool starts, because
+xdotool sends its keys on another connection. The grab comes back even when xdotool fails; the failure then
+goes on to the delivery worker as `CalledProcessError`.

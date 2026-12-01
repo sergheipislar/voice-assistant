@@ -10,7 +10,9 @@ from assistant.core.ports import Ports
 from assistant.core.settings import Settings
 
 # python-xlib is installed only on Linux.
-collect_ignore = [] if sys.platform == "linux" else ["test_ubuntu_keys.py"]
+collect_ignore = (
+    [] if sys.platform == "linux" else ["test_ubuntu_keys.py", "test_ubuntu_delivery.py", "test_ubuntu_clipboard.py"]
+)
 
 
 @pytest.fixture

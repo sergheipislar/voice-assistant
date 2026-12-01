@@ -1,8 +1,11 @@
-"""The Ubuntu keys module: grabs Space and Pause through X11 and types the space a tap stands for (AD-4)."""
+"""The Ubuntu keys module: grabs Space and Pause through X11, and injects every key the program types (AD-4)."""
 
+import contextlib
 import queue
 import struct
+import subprocess
 import threading
+from collections.abc import Iterator
 
 # Two threads share the one display connection: the keys thread reads events, the delivery worker types.
 import Xlib.threaded  # noqa: F401
@@ -48,12 +51,31 @@ class UbuntuKeys:
 
     def type_space(self) -> None:
         """Types one space into the focused window and returns once the X server has it."""
-        with self._injecting:
-            self._ungrab(self._space_keycode)
+        with self._injecting_with_space_ungrabbed():
             xtest.fake_input(self._display, X.KeyPress, self._space_keycode)
             xtest.fake_input(self._display, X.KeyRelease, self._space_keycode)
-            self._grab(self._space_keycode)
+
+    def type_text(self, text: str) -> None:
+        """Types text into the focused window and returns once it is in. Raises `CalledProcessError` on failure."""
+        with self._injecting_with_space_ungrabbed():
+            subprocess.run(["xdotool", "type", "--", text], check=True)
+
+    def press_paste(self) -> None:
+        """Presses Shift+Insert, which pastes in terminals and other programs alike, unlike Ctrl+V."""
+        with self._injecting_with_space_ungrabbed():
+            subprocess.run(["xdotool", "key", "shift+Insert"], check=True)
+
+    @contextlib.contextmanager
+    def _injecting_with_space_ungrabbed(self) -> Iterator[None]:
+        with self._injecting:
+            self._ungrab(self._space_keycode)
+            # xdotool injects on its own connection, so the ungrab must reach the X server before it starts.
             self._display.sync()
+            try:
+                yield
+            finally:
+                self._grab(self._space_keycode)
+                self._display.sync()
 
     def _handle(self, event: rq.Event) -> None:
         if event.type == X.KeyPress:
