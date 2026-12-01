@@ -3,13 +3,46 @@ import queue
 import pytest
 from fakes import FakeClock, FakeDelivery, FakeListener, FakeMicrophone, Post
 
-from assistant.core.events import CutOff, Error, RecordingStopped
-from assistant.core.messages import InboxMessage, KeyDown, KeyUp, MicFailed, MicOpened, SpeechSecond
+from assistant.core.events import CutOff, Error, RecordingStarted, RecordingStopped
+from assistant.core.messages import InboxMessage, KeyDown, MicFailed, MicOpened, SpeechSecond
 from assistant.core.settings import Settings
 
 
 def start_recording(post: Post, recording_number: int) -> None:
-    post(KeyDown("pause"), KeyUp("pause"), MicOpened(recording_number))
+    post(KeyDown(), MicOpened(recording_number))
+
+
+def test_key_pressed_while_idle_starts_recording(
+    post: Post, fake_microphone: FakeMicrophone, fake_delivery: FakeDelivery
+) -> None:
+    post(KeyDown())
+
+    assert fake_microphone.started == [1]
+    assert fake_microphone.stopped == []
+    assert fake_delivery.delivered == []
+
+
+def test_recording_is_announced_as_started_only_when_the_microphone_opens(post: Post, listener: FakeListener) -> None:
+    post(KeyDown())
+    assert listener.take_events() == []
+
+    post(MicOpened(1))
+
+    assert listener.take_events() == [RecordingStarted()]
+
+
+def test_key_pressed_while_recording_stops_it(
+    post: Post, fake_microphone: FakeMicrophone, fake_delivery: FakeDelivery, listener: FakeListener
+) -> None:
+    start_recording(post, 1)
+    listener.take_events()
+
+    post(KeyDown())
+
+    assert fake_microphone.started == [1]
+    assert fake_microphone.stopped == [1]
+    assert fake_delivery.windows_read == [1]
+    assert listener.take_events() == [RecordingStopped()]
 
 
 def test_silence_for_the_silence_time_stops_recording(
@@ -64,7 +97,7 @@ def test_recording_reaching_the_cap_stops_and_is_cut_off(
     assert listener.take_events() == [RecordingStopped(), CutOff()]
 
 
-def test_tap_and_silence_together_stop_the_recording_once(
+def test_key_press_and_silence_together_stop_the_recording_once(
     post: Post,
     inbox: queue.Queue[InboxMessage],
     fake_clock: FakeClock,
@@ -74,7 +107,7 @@ def test_tap_and_silence_together_stop_the_recording_once(
     start_recording(post, 1)
     listener.take_events()
 
-    inbox.put(KeyDown("space"))
+    inbox.put(KeyDown())
     fake_clock.advance(15.0)
     post()
 
@@ -86,7 +119,7 @@ def test_speech_second_of_a_stopped_recording_is_ignored(
     post: Post, fake_clock: FakeClock, fake_microphone: FakeMicrophone
 ) -> None:
     start_recording(post, 1)
-    post(KeyDown("pause"))
+    post(KeyDown())
     start_recording(post, 2)
 
     fake_clock.advance(10.0)
@@ -100,12 +133,12 @@ def test_speech_second_of_a_stopped_recording_is_ignored(
 def test_microphone_failure_is_announced_and_goes_back_to_idle(
     post: Post, fake_microphone: FakeMicrophone, listener: FakeListener
 ) -> None:
-    post(KeyDown("pause"), KeyUp("pause"))
+    post(KeyDown())
 
     post(MicFailed(1, "no microphone found"))
     assert listener.take_events() == [Error("no microphone found")]
 
-    post(KeyDown("pause"))
+    post(KeyDown())
     assert fake_microphone.started == [1, 2]
     assert fake_microphone.stopped == []
 
@@ -118,7 +151,7 @@ def test_cap_of_a_stopped_recording_does_not_fire(
     listener: FakeListener,
 ) -> None:
     start_recording(post, 1)
-    post(KeyDown("space"))
+    post(KeyDown())
     listener.take_events()
 
     fake_clock.advance(301.0)
@@ -131,22 +164,17 @@ def test_cap_of_a_stopped_recording_does_not_fire(
 
 @pytest.mark.parametrize(
     "settings",
-    [pytest.param(Settings(hold_seconds=0.2, silence_stop_seconds=3.0, recording_cap_seconds=10.0), id="short")],
+    [pytest.param(Settings(silence_stop_seconds=3.0, recording_cap_seconds=10.0), id="short")],
 )
 def test_core_uses_the_times_from_the_settings(
     post: Post, fake_clock: FakeClock, fake_microphone: FakeMicrophone, listener: FakeListener
 ) -> None:
-    post(KeyDown("space"))
-    fake_clock.advance(0.2)
-    post()
-    assert fake_microphone.started == [1]
-
-    post(MicOpened(1))
+    start_recording(post, 1)
     fake_clock.advance(3.0)
     post()
     assert fake_microphone.stopped == [1]
 
-    post(KeyDown("pause"), MicOpened(2))
+    start_recording(post, 2)
     listener.take_events()
     for _ in range(4):
         fake_clock.advance(2.5)

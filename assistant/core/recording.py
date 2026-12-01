@@ -1,5 +1,5 @@
-"""Numbered recordings: starts and stops the microphone, owns the silence and cap timers, and ignores
-microphone messages for any recording but the current one (AD-7, AD-8)."""
+"""Numbered recordings, toggled by the recording key (AD-4): starts and stops the microphone, owns the silence
+and cap timers, and ignores microphone messages for any recording but the current one (AD-7, AD-8)."""
 
 import logging
 
@@ -25,17 +25,23 @@ class Recording:
         self._settings = settings
         self._text_delivery = text_delivery
         self._recording_number = 0
-        self.is_recording = False
+        self._is_recording = False
         self._has_mic_opened = False
+
+    def toggle(self) -> None:
+        if self._is_recording:
+            self.stop()
+            return
+        self.start()
 
     def start(self) -> None:
         self._recording_number += 1
-        self.is_recording = True
+        self._is_recording = True
         self._has_mic_opened = False
         self._microphone.start(self._recording_number)
 
     def stop(self) -> None:
-        self.is_recording = False
+        self._is_recording = False
         self._timers.cancel("silence")
         self._timers.cancel("cap")
         self._microphone.stop(self._recording_number)
@@ -47,7 +53,7 @@ class Recording:
         self._events.announce(RecordingStopped())
 
     def handle(self, message: MicOpened | SpeechSecond | MicFailed) -> None:
-        if not self.is_recording or message.recording_number != self._recording_number:
+        if not self._is_recording or message.recording_number != self._recording_number:
             logger.debug("ignored %s for a recording that is not current", message)
             return
         match message:
@@ -58,7 +64,7 @@ class Recording:
             case MicFailed():
                 # Comes only instead of `MicOpened`, so no silence or cap timer is running yet: AD-8.
                 logger.warning("microphone failed: %s", message.reason)
-                self.is_recording = False
+                self._is_recording = False
                 self._events.announce(Error(message.reason))
 
     def _mic_opened(self) -> None:

@@ -5,17 +5,17 @@ from assistant.core.loop import CoreLoop
 
 def test_due_timer_runs_its_action_once(core_loop: CoreLoop, fake_clock: FakeClock) -> None:
     fired_names: list[str] = []
-    core_loop.timers.schedule("hold", 0.5, lambda: fired_names.append("hold"))
+    core_loop.timers.schedule("cap", 0.5, lambda: fired_names.append("cap"))
 
     fake_clock.advance(1.0)
     core_loop.handle_waiting_messages()
 
-    assert fired_names == ["hold"]
+    assert fired_names == ["cap"]
 
 
 def test_timer_not_yet_due_does_not_run(core_loop: CoreLoop, fake_clock: FakeClock) -> None:
     fired_names: list[str] = []
-    core_loop.timers.schedule("hold", 0.5, lambda: fired_names.append("hold"))
+    core_loop.timers.schedule("cap", 0.5, lambda: fired_names.append("cap"))
 
     fake_clock.advance(0.4)
     core_loop.handle_waiting_messages()

@@ -88,7 +88,7 @@ def running() -> Iterator[RunningDelivery]:
         with pytest.MonkeyPatch.context() as monkeypatch:
             monkeypatch.setenv("DISPLAY", display_name)
             inbox: queue.Queue[InboxMessage] = queue.Queue()
-            keys = UbuntuKeys(inbox)
+            keys = UbuntuKeys(inbox, "ctrl+space")
             clipboard = UbuntuClipboard()
             delivery = UbuntuDelivery(inbox, keys, clipboard)
             clipboard_thread = threading.Thread(
@@ -205,11 +205,9 @@ def test_the_window_is_read_at_once_while_typing_goes_on(
     assert running.next_answer() == Delivered(1)
 
 
-def test_spaces_and_copies_run_in_job_order(running: RunningDelivery, window: ActiveWindow) -> None:
-    running.delivery.type_space()
-    running.delivery.copy("Bună")
-    running.delivery.deliver(1, window.window_id, "a")
+def test_copies_and_text_run_in_job_order(running: RunningDelivery, window: ActiveWindow) -> None:
+    running.delivery.copy("Salut")
+    running.delivery.deliver(1, window.window_id, "Bună")
 
     assert running.next_answer() == Delivered(1)
-    assert window.typed_text() == " a"
     assert read_selection("CLIPBOARD") == "Bună"

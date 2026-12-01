@@ -13,8 +13,8 @@ def test_real_clock_posts_a_due_timer_to_the_inbox_once() -> None:
     clock_thread = threading.Thread(target=clock.run_forever, name="clock", daemon=True)
     clock_thread.start()
 
-    clock.schedule("hold", clock.now() + 0.05, generation=1)
+    clock.schedule("cap", clock.now() + 0.05, generation=1)
 
-    assert inbox.get(timeout=2) == TimerFired("hold", 1)
+    assert inbox.get(timeout=2) == TimerFired("cap", 1)
     with pytest.raises(queue.Empty):
         inbox.get(timeout=0.2)

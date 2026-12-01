@@ -26,16 +26,15 @@ logger = logging.getLogger(__name__)
 def main() -> None:
     try:
         settings = load_settings()
+        set_up_logging(settings.log_level)
+        threads = wire_threads(settings)
     except InvalidSettingsError as error:
         print(error, file=sys.stderr)
         sys.exit(2)
-    set_up_logging(settings.log_level)
-    for thread in wire_threads(settings):
+    for thread in threads:
         thread.start()
     logger.info("started")
-    print(
-        "Hold Space to record, tap it to stop; a tap while idle types a space. Pause toggles. Ctrl+C ends.", flush=True
-    )
+    print(f"Press {settings.record_key} to start recording, and again to stop. Ctrl+C ends.", flush=True)
 
     try:
         threading.Event().wait()
@@ -47,7 +46,7 @@ def wire_threads(settings: Settings) -> list[threading.Thread]:
     """Every thread, in the order they start: the key grab last (AD-12)."""
     inbox: queue.Queue[InboxMessage] = queue.Queue()
     clock = RealClock(inbox)
-    keys = UbuntuKeys(inbox)
+    keys = UbuntuKeys(inbox, settings.record_key)
     clipboard = UbuntuClipboard()
     delivery = UbuntuDelivery(inbox, keys, clipboard)
     microphone = Microphone(inbox)

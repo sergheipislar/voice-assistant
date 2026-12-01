@@ -76,7 +76,6 @@ class DeliverCall:
 class FakeDelivery:
     windows_read: list[int] = field(default_factory=list)
     delivered: list[DeliverCall] = field(default_factory=list)
-    spaces_typed: int = 0
     copied: list[str] = field(default_factory=list)
 
     def read_focused_window(self, recording_number: int) -> None:
@@ -84,9 +83,6 @@ class FakeDelivery:
 
     def deliver(self, job_number: int, window: object, text: str) -> None:
         self.delivered.append(DeliverCall(job_number, window, text))
-
-    def type_space(self) -> None:
-        self.spaces_typed += 1
 
     def copy(self, text: str) -> None:
         self.copied.append(text)

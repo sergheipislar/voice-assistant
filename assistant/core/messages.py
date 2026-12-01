@@ -1,9 +1,6 @@
 """Inbox messages: the only way anything outside the core loop reaches the core (AD-2)."""
 
 from dataclasses import dataclass
-from typing import Literal
-
-type Key = Literal["space", "pause"]
 
 
 @dataclass(frozen=True)
@@ -15,12 +12,7 @@ class TimerFired:
 
 @dataclass(frozen=True)
 class KeyDown:
-    key: Key
-
-
-@dataclass(frozen=True)
-class KeyUp:
-    key: Key
+    """One press of the recording key; its release is not reported (AD-4)."""
 
 
 @dataclass(frozen=True)
@@ -89,7 +81,6 @@ class DeliveryFailed:
 type InboxMessage = (
     TimerFired
     | KeyDown
-    | KeyUp
     | MicOpened
     | SpeechSecond
     | MicFailed

@@ -1,4 +1,4 @@
-"""The Ubuntu keys module: grabs Space and Pause through X11, and injects every key the program types (AD-4)."""
+"""The Ubuntu keys module: grabs the recording key through X11, and injects every key the program types (AD-4)."""
 
 import contextlib
 import queue
@@ -10,35 +10,40 @@ from collections.abc import Iterator
 # Two threads share the one display connection: the keys thread reads events, the delivery worker types.
 import Xlib.threaded  # noqa: F401
 from Xlib import XK, X, display
-from Xlib.ext import ge, xinput, xtest
+from Xlib.ext import ge, xinput
 from Xlib.protocol import rq
 
-from assistant.core.messages import InboxMessage, Key, KeyDown, KeyUp
+from assistant.adapters.shared.settings_file import InvalidSettingsError
+from assistant.core.messages import InboxMessage, KeyDown
 
 # XI2 raw key event after the generic event header: deviceid, time, detail (the keycode), sourceid.
 RAW_KEY_EVENT_LAYOUT = "=HIIH"
+# Ubuntu's default modifier map puts Alt on Mod1 and Super on Mod4.
+MODIFIER_MASKS = {"ctrl": X.ControlMask, "shift": X.ShiftMask, "alt": X.Mod1Mask, "super": X.Mod4Mask}
+# Every X key name by its lowercase spelling, so the case of `record_key` doesn't matter.
+KEYSYMS_BY_LOWERCASE_NAME: dict[str, int] = {
+    name.removeprefix("XK_").lower(): keysym for name, keysym in vars(XK).items() if name.startswith("XK_")
+}
 
 
 class UbuntuKeys:
-    def __init__(self, inbox: queue.Queue[InboxMessage]) -> None:
+    def __init__(self, inbox: queue.Queue[InboxMessage], record_key: str) -> None:
+        """`record_key` is the setting (AD-4). Raises `InvalidSettingsError` when no key on this keyboard is named
+        that way."""
         self._inbox = inbox
         self._display = display.Display()
         self._root = self._display.screen().root
-        self._space_keycode = self._read_keycode(XK.XK_space, "space")
-        self._keys_by_keycode: dict[int, Key] = {
-            self._space_keycode: "space",
-            self._read_keycode(XK.XK_Pause, "pause"): "pause",
-        }
-        self._lock_variants = self._read_lock_variants()
+        *modifier_names, key_name = record_key.lower().split("+")
+        self._record_keycode = self._read_keycode(key_name)
+        self._grabbed_modifiers = self._read_grabbed_modifiers(modifier_names)
         self._xinput_opcode = self._display.display.get_extension_major(xinput.extname)
         # Read and written only on the keys thread.
-        self._held_keys: set[Key] = set()
-        # One injection at a time, each with the Space grab removed around it.
+        self._is_record_key_down = False
+        # One injection at a time, each with the recording key grab removed around it.
         self._injecting = threading.Lock()
 
     def run_forever(self) -> None:
-        for keycode in self._keys_by_keycode:
-            self._grab(keycode)
+        self._grab_record_key()
         # From XInput 2.1 on, raw events arrive even while a grab is active, such as the one an auto-repeat
         # press starts. python-xlib's own `query_version` announces 2.0, which would lose those releases.
         xinput.XIQueryVersion(
@@ -49,32 +54,26 @@ class UbuntuKeys:
         while True:
             self._handle(self._display.next_event())
 
-    def type_space(self) -> None:
-        """Types one space into the focused window and returns once the X server has it."""
-        with self._injecting_with_space_ungrabbed():
-            xtest.fake_input(self._display, X.KeyPress, self._space_keycode)
-            xtest.fake_input(self._display, X.KeyRelease, self._space_keycode)
-
     def type_text(self, text: str) -> None:
         """Types text into the focused window and returns once it is in. Raises `CalledProcessError` on failure."""
-        with self._injecting_with_space_ungrabbed():
+        with self._injecting_with_record_key_ungrabbed():
             subprocess.run(["xdotool", "type", "--", text], check=True)
 
     def press_paste(self) -> None:
         """Presses Shift+Insert, which pastes in terminals and other programs alike, unlike Ctrl+V."""
-        with self._injecting_with_space_ungrabbed():
+        with self._injecting_with_record_key_ungrabbed():
             subprocess.run(["xdotool", "key", "shift+Insert"], check=True)
 
     @contextlib.contextmanager
-    def _injecting_with_space_ungrabbed(self) -> Iterator[None]:
+    def _injecting_with_record_key_ungrabbed(self) -> Iterator[None]:
         with self._injecting:
-            self._ungrab(self._space_keycode)
+            self._ungrab_record_key()
             # xdotool injects on its own connection, so the ungrab must reach the X server before it starts.
             self._display.sync()
             try:
                 yield
             finally:
-                self._grab(self._space_keycode)
+                self._grab_record_key()
                 self._display.sync()
 
     def _handle(self, event: rq.Event) -> None:
@@ -87,18 +86,17 @@ class UbuntuKeys:
         is_xinput_event = event.type == ge.GenericEventCode and event.extension == self._xinput_opcode
         if is_xinput_event and event.evtype == xinput.RawKeyRelease:
             _device_id, _time, keycode, _source_id = struct.unpack_from(RAW_KEY_EVENT_LAYOUT, event.data)
-            self._report_release(keycode)
+            self._note_release(keycode)
 
     def _handle_grabbed_press(self, keycode: int) -> None:
-        # The grab started by the press ends at once, so keys typed while Space is down reach the window.
+        # The grab started by the press ends at once, so other keys typed while it is down reach the window.
         self._ungrab_keyboard()
-        key = self._keys_by_keycode.get(keycode)
         # Another key pressed in the instant before the ungrab comes here too; auto-repeat shows only as more
         # grabbed presses, as the raw events have no repeats.
-        if key is None or key in self._held_keys:
+        if keycode != self._record_keycode or self._is_record_key_down:
             return
-        self._held_keys.add(key)
-        self._inbox.put(KeyDown(key))
+        self._is_record_key_down = True
+        self._inbox.put(KeyDown())
 
     def _handle_release_while_grabbed(self, release: rq.Event) -> None:
         # A plain release reaches this connection only while the grab is still active: the X server sometimes
@@ -114,18 +112,13 @@ class UbuntuKeys:
             and next_event.time == release.time
         )
         if not is_auto_repeat:
-            self._report_release(release.detail)
+            self._note_release(release.detail)
         if next_event is not None:
             self._handle(next_event)
 
-    def _report_release(self, keycode: int) -> None:
-        key = self._keys_by_keycode.get(keycode)
-        # Only a reported press has a release to report, so the release of the program's own space is ignored,
-        # and a release is never reported twice.
-        if key is None or key not in self._held_keys:
-            return
-        self._held_keys.remove(key)
-        self._inbox.put(KeyUp(key))
+    def _note_release(self, keycode: int) -> None:
+        if keycode == self._record_keycode:
+            self._is_record_key_down = False
 
     def _next_event_if_pending(self) -> rq.Event | None:
         if self._display.pending_events() == 0:
@@ -136,12 +129,22 @@ class UbuntuKeys:
         self._display.ungrab_keyboard(X.CurrentTime)
         self._display.flush()
 
-    def _read_keycode(self, keysym: int, key: Key) -> int:
+    def _read_keycode(self, key_name: str) -> int:
+        keysym = KEYSYMS_BY_LOWERCASE_NAME.get(key_name)
+        if keysym is None:
+            raise InvalidSettingsError(f"record_key: X has no key named {key_name!r}")
         keycode = self._display.keysym_to_keycode(keysym)
         # Keycode 0 means no key types it, and grabbing 0 (X.AnyKey) would grab every key.
         if keycode == 0:
-            raise RuntimeError(f"no key on this keyboard is mapped to {key}")
+            raise InvalidSettingsError(f"record_key: no key on this keyboard types {key_name!r}")
         return keycode
+
+    def _read_grabbed_modifiers(self, modifier_names: list[str]) -> list[int]:
+        """The named modifiers, alone and with each lock variant, as Num Lock and Caps Lock don't count (AD-4)."""
+        named_modifiers = 0
+        for modifier_name in modifier_names:
+            named_modifiers |= MODIFIER_MASKS[modifier_name]
+        return [named_modifiers | lock_variant for lock_variant in self._read_lock_variants()]
 
     def _read_lock_variants(self) -> list[int]:
         num_lock_keycode = self._display.keysym_to_keycode(XK.XK_Num_Lock)
@@ -153,10 +156,10 @@ class UbuntuKeys:
         )
         return [0, X.LockMask, num_lock_mask, X.LockMask | num_lock_mask]
 
-    def _grab(self, keycode: int) -> None:
-        for modifiers in self._lock_variants:
-            self._root.grab_key(keycode, modifiers, False, X.GrabModeAsync, X.GrabModeAsync)
+    def _grab_record_key(self) -> None:
+        for modifiers in self._grabbed_modifiers:
+            self._root.grab_key(self._record_keycode, modifiers, False, X.GrabModeAsync, X.GrabModeAsync)
 
-    def _ungrab(self, keycode: int) -> None:
-        for modifiers in self._lock_variants:
-            self._root.ungrab_key(keycode, modifiers)
+    def _ungrab_record_key(self) -> None:
+        for modifiers in self._grabbed_modifiers:
+            self._root.ungrab_key(self._record_keycode, modifiers)

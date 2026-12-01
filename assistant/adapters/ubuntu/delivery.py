@@ -22,16 +22,11 @@ class DeliverJob:
 
 
 @dataclass(frozen=True)
-class SpaceJob:
-    pass
-
-
-@dataclass(frozen=True)
 class CopyJob:
     text: str
 
 
-type DeliveryJob = DeliverJob | SpaceJob | CopyJob
+type DeliveryJob = DeliverJob | CopyJob
 
 
 def read_focused_window_id(connection: display.Display) -> int | None:
@@ -61,9 +56,6 @@ class UbuntuDelivery:
     def deliver(self, job_number: int, window: object, text: str) -> None:
         self._jobs.put(DeliverJob(job_number, window, text))
 
-    def type_space(self) -> None:
-        self._jobs.put(SpaceJob())
-
     def copy(self, text: str) -> None:
         self._jobs.put(CopyJob(text))
 
@@ -73,8 +65,6 @@ class UbuntuDelivery:
             match job:
                 case DeliverJob():
                     self._inbox.put(self._deliver(job))
-                case SpaceJob():
-                    self._keys.type_space()
                 case CopyJob():
                     self._clipboard.put(job.text)
 

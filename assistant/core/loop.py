@@ -4,14 +4,12 @@ import queue
 from typing import assert_never
 
 from assistant.core.events import EventAnnouncer
-from assistant.core.gestures import Gestures
 from assistant.core.messages import (
     Delivered,
     DeliveryFailed,
     FocusedWindow,
     InboxMessage,
     KeyDown,
-    KeyUp,
     MicFailed,
     MicOpened,
     ModelLoaded,
@@ -38,7 +36,6 @@ class CoreLoop:
         self._recording = Recording(
             ports=ports, timers=self.timers, events=self.events, settings=settings, text_delivery=self._text_delivery
         )
-        self._gestures = Gestures(ports, self.timers, self._recording, settings)
 
     def run_forever(self) -> None:
         while True:
@@ -58,8 +55,8 @@ class CoreLoop:
         match message:
             case TimerFired():
                 self.timers.handle(message)
-            case KeyDown() | KeyUp():
-                self._gestures.handle(message)
+            case KeyDown():
+                self._recording.toggle()
             case MicOpened() | SpeechSecond() | MicFailed():
                 self._recording.handle(message)
             case RecordingAudio() | FocusedWindow() | ModelLoaded() | TextReady() | TranscriptionFailed():

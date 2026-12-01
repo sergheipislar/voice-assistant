@@ -6,6 +6,8 @@ from pydantic import BaseModel, ConfigDict, Field
 
 # TOML allows `inf`, which would schedule a timer that never fires.
 type Seconds = Annotated[float, Field(gt=0, allow_inf_nan=False)]
+# The format is in AD-4. The keys adapter checks that the key exists.
+type RecordKey = Annotated[str, Field(pattern=r"(?i)^((ctrl|alt|shift|super)\+)*[^+\s]+$")]
 
 
 class Settings(BaseModel):
@@ -13,6 +15,6 @@ class Settings(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"] = "INFO"
-    hold_seconds: Seconds = 0.5
+    record_key: RecordKey = "ctrl+space"
     silence_stop_seconds: Seconds = 15.0
     recording_cap_seconds: Seconds = 300.0

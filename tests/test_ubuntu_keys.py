@@ -1,25 +1,30 @@
 """The Ubuntu keys module against a private, invisible X server (Xvfb), driven by xdotool (AD-11)."""
 
+import contextlib
+import os
 import queue
 import select
 import subprocess
+import sys
 import threading
 from collections.abc import Iterator
 from dataclasses import dataclass
+from pathlib import Path
 
 import pytest
 from x_server import SECONDS_TO_WAIT_FOR_X, needs_x_server, run_until_the_x_server_ends, start_xvfb, xdotool
 from Xlib import XK, X, display
 from Xlib.protocol import event, rq
 
+from assistant.adapters.shared.settings_file import InvalidSettingsError
 from assistant.adapters.ubuntu.keys import UbuntuKeys
-from assistant.core.messages import InboxMessage, KeyDown, KeyUp
+from assistant.core.messages import InboxMessage, KeyDown
 
 pytestmark = needs_x_server
 
-INBOX_MARKER: list[InboxMessage] = [KeyDown("pause"), KeyUp("pause"), KeyDown("space"), KeyUp("space")]
-# Keysym names of the keys the tests look for in the window; any other key is "other".
-NAMED_KEYS = ["space", "Pause", "a", "b", "z"]
+RECORD_KEY = "ctrl+space"
+# Keysym names of the keys the tests look for in the window; any other key, such as Ctrl, is "other".
+NAMED_KEYS = ["space", "a", "b", "r", "z"]
 
 
 @dataclass(frozen=True)
@@ -72,28 +77,35 @@ class RecordingWindow:
         return self._display.keysym_to_keycode(XK.string_to_keysym(keysym_name))
 
 
-def take_messages_until_marker(inbox: queue.Queue[InboxMessage]) -> list[InboxMessage]:
-    """Taps Pause, then Space, which no test ends with; the messages before them are the ones that came before."""
-    xdotool("key", "Pause", "key", "space")
-    messages: list[InboxMessage] = []
-    while messages[-len(INBOX_MARKER) :] != INBOX_MARKER:
-        messages.append(inbox.get(timeout=SECONDS_TO_WAIT_FOR_X))
-    return messages[: -len(INBOX_MARKER)]
+def presses(key_events: list[WindowKeyEvent]) -> list[str]:
+    """The named keys pressed in the window, in order."""
+    return [key_event.key for key_event in key_events if key_event.kind == "press" and key_event.key != "other"]
 
 
-def wait_until_grabbed(inbox: queue.Queue[InboxMessage]) -> None:
-    """Presses Pause until the keys thread reports it, which shows its grab is in place."""
-    for _ in range(50):
-        xdotool("key", "Pause")
-        try:
-            message = inbox.get(timeout=0.1)
-        except queue.Empty:
-            continue
-        assert message == KeyDown("pause")
-        # A slow answer to an earlier try leaves more Pause presses behind: take them all.
-        take_messages_until_marker(inbox)
-        return
-    raise TimeoutError("the keys thread never grabbed Pause")
+def take_reports(inbox: queue.Queue[InboxMessage], report_count: int) -> None:
+    """Takes the expected `KeyDown`s, then presses the recording key as a marker and takes its `KeyDown`. An extra
+    report came before the marker's, so the marker's is left on the inbox, for the test's last check."""
+    for _ in range(report_count):
+        assert inbox.get(timeout=SECONDS_TO_WAIT_FOR_X) == KeyDown()
+    xdotool("key", RECORD_KEY)
+    assert inbox.get(timeout=SECONDS_TO_WAIT_FOR_X) == KeyDown()
+
+
+def wait_until_grabbed(inbox: queue.Queue[InboxMessage], record_key: str) -> None:
+    """Presses the recording key until the window no longer gets it: the X server then sent it to the grab."""
+    # In lowercase, as xdotool would add Shift for an uppercase letter.
+    combination = record_key.lower()
+    key_name = combination.split("+")[-1]
+    window = RecordingWindow()
+    try:
+        for _ in range(50):
+            xdotool("key", combination)
+            if key_name not in presses(window.take_key_events_until_marker()):
+                assert inbox.get(timeout=SECONDS_TO_WAIT_FOR_X) == KeyDown()
+                return
+    finally:
+        window.close()
+    raise TimeoutError(f"the keys thread never grabbed {record_key}")
 
 
 @dataclass(frozen=True)
@@ -102,24 +114,30 @@ class RunningKeys:
     inbox: queue.Queue[InboxMessage]
 
 
-@pytest.fixture(scope="module")
-def running_keys() -> Iterator[RunningKeys]:
+@contextlib.contextmanager
+def keys_running_on_xvfb(record_key: str) -> Iterator[RunningKeys]:
     xvfb, display_name = start_xvfb()
     try:
         with pytest.MonkeyPatch.context() as monkeypatch:
             monkeypatch.setenv("DISPLAY", display_name)
             inbox: queue.Queue[InboxMessage] = queue.Queue()
-            keys = UbuntuKeys(inbox)
+            keys = UbuntuKeys(inbox, record_key)
             keys_thread = threading.Thread(
                 target=run_until_the_x_server_ends, args=[keys.run_forever], name="keys", daemon=True
             )
             keys_thread.start()
-            wait_until_grabbed(inbox)
+            wait_until_grabbed(inbox, record_key)
             yield RunningKeys(keys, inbox)
     finally:
         xvfb.terminate()
         xvfb.wait()
     keys_thread.join(timeout=SECONDS_TO_WAIT_FOR_X)
+
+
+@pytest.fixture(scope="module")
+def running_keys() -> Iterator[RunningKeys]:
+    with keys_running_on_xvfb(RECORD_KEY) as running:
+        yield running
 
 
 @pytest.fixture
@@ -134,78 +152,78 @@ def window(running_keys: RunningKeys) -> Iterator[RecordingWindow]:
     recording_window.close()
 
 
-def presses(key_events: list[WindowKeyEvent]) -> list[str]:
-    return [key_event.key for key_event in key_events if key_event.kind == "press"]
-
-
-def test_a_space_tap_is_reported_and_kept_from_the_window(
+def test_the_record_key_is_reported_and_kept_from_the_window(
     inbox: queue.Queue[InboxMessage], window: RecordingWindow
 ) -> None:
-    xdotool("key", "space")
+    xdotool("key", "ctrl+space")
 
-    assert take_messages_until_marker(inbox) == [KeyDown("space"), KeyUp("space")]
-    assert "space" not in presses(window.take_key_events_until_marker())
-
-
-def test_a_held_space_is_one_press_and_one_release_despite_auto_repeat(
-    inbox: queue.Queue[InboxMessage], window: RecordingWindow
-) -> None:
-    xdotool("keydown", "space", "sleep", "1.5", "keyup", "space")
-
-    assert take_messages_until_marker(inbox) == [KeyDown("space"), KeyUp("space")]
-    assert "space" not in presses(window.take_key_events_until_marker())
-
-
-def test_pause_is_reported_and_kept_from_the_window(inbox: queue.Queue[InboxMessage], window: RecordingWindow) -> None:
-    xdotool("key", "Pause")
-
-    assert take_messages_until_marker(inbox) == [KeyDown("pause"), KeyUp("pause")]
+    take_reports(inbox, 1)
     assert presses(window.take_key_events_until_marker()) == []
+    assert inbox.empty()
 
 
-@pytest.mark.parametrize("key", ["space", "Pause"])
-@pytest.mark.parametrize("modifier", ["ctrl", "alt", "super", "shift"])
-def test_a_key_with_a_modifier_passes_through_unreported(
-    inbox: queue.Queue[InboxMessage], window: RecordingWindow, modifier: str, key: str
+def test_a_held_record_key_is_reported_once_despite_auto_repeat(
+    inbox: queue.Queue[InboxMessage], window: RecordingWindow
 ) -> None:
-    xdotool("key", f"{modifier}+{key}")
+    xdotool("keydown", "ctrl", "keydown", "space", "sleep", "1.5", "keyup", "space", "keyup", "ctrl")
 
-    assert take_messages_until_marker(inbox) == []
-    assert key in presses(window.take_key_events_until_marker())
+    take_reports(inbox, 1)
+    assert presses(window.take_key_events_until_marker()) == []
+    assert inbox.empty()
+
+
+@pytest.mark.parametrize(
+    "combination",
+    [
+        pytest.param("space", id="no modifier"),
+        pytest.param("ctrl+shift+space", id="ctrl and shift"),
+        pytest.param("alt+space", id="alt"),
+        pytest.param("super+space", id="super"),
+    ],
+)
+def test_the_key_with_other_modifiers_passes_through_unreported(
+    inbox: queue.Queue[InboxMessage], window: RecordingWindow, combination: str
+) -> None:
+    xdotool("key", combination)
+
+    assert presses(window.take_key_events_until_marker()) == ["space"]
+    assert inbox.empty()
 
 
 @pytest.mark.parametrize("lock_key", ["Caps_Lock", "Num_Lock"])
-def test_a_space_tap_with_a_lock_key_on_is_still_reported_and_kept_from_the_window(
+def test_the_record_key_with_a_lock_key_on_is_still_reported_and_kept_from_the_window(
     inbox: queue.Queue[InboxMessage], window: RecordingWindow, lock_key: str
 ) -> None:
-    xdotool("key", lock_key, "key", "space", "key", lock_key)
+    xdotool("key", lock_key, "key", "ctrl+space", "key", lock_key)
 
-    assert take_messages_until_marker(inbox) == [KeyDown("space"), KeyUp("space")]
-    assert "space" not in presses(window.take_key_events_until_marker())
+    take_reports(inbox, 1)
+    assert presses(window.take_key_events_until_marker()) == []
+    assert inbox.empty()
 
 
-def test_the_programs_own_space_reaches_the_window_unreported(
+def test_a_key_pressed_while_the_record_key_is_down_reaches_the_window_in_order(
+    inbox: queue.Queue[InboxMessage], window: RecordingWindow
+) -> None:
+    xdotool("key", "a", "keydown", "ctrl", "keydown", "space", "keydown", "b")
+    xdotool("keyup", "space", "keyup", "b", "keyup", "ctrl")
+
+    take_reports(inbox, 1)
+    assert presses(window.take_key_events_until_marker()) == ["a", "b"]
+    assert inbox.empty()
+
+
+def test_the_programs_own_typed_text_reaches_the_window_unreported_while_ctrl_is_held(
     running_keys: RunningKeys, inbox: queue.Queue[InboxMessage], window: RecordingWindow
 ) -> None:
-    running_keys.keys.type_space()
-
-    assert window.take_key_events_until_marker() == [
-        WindowKeyEvent("press", "space"),
-        WindowKeyEvent("release", "space"),
-    ]
-    assert take_messages_until_marker(inbox) == []
-
-
-def test_the_programs_own_typed_text_reaches_the_window_unreported(
-    running_keys: RunningKeys, inbox: queue.Queue[InboxMessage], window: RecordingWindow
-) -> None:
+    xdotool("keydown", "ctrl")
     running_keys.keys.type_text("a b")
+    xdotool("keyup", "ctrl")
 
     assert presses(window.take_key_events_until_marker()) == ["a", "space", "b"]
-    assert take_messages_until_marker(inbox) == []
+    assert inbox.empty()
 
 
-def test_space_is_grabbed_again_after_xdotool_fails(
+def test_the_record_key_is_grabbed_again_after_xdotool_fails(
     running_keys: RunningKeys, inbox: queue.Queue[InboxMessage], window: RecordingWindow
 ) -> None:
     def fail_xdotool(*arguments: object, **options: object) -> None:
@@ -216,30 +234,81 @@ def test_space_is_grabbed_again_after_xdotool_fails(
         with pytest.raises(subprocess.CalledProcessError):
             running_keys.keys.type_text("a")
 
-    xdotool("key", "space")
+    xdotool("key", "ctrl+space")
 
-    assert take_messages_until_marker(inbox) == [KeyDown("space"), KeyUp("space")]
-    assert "space" not in presses(window.take_key_events_until_marker())
-
-
-def test_a_key_pressed_while_space_is_down_reaches_the_window_in_order(
-    inbox: queue.Queue[InboxMessage], window: RecordingWindow
-) -> None:
-    xdotool("key", "a", "keydown", "space", "keydown", "b", "keyup", "space", "keyup", "b")
-
-    assert take_messages_until_marker(inbox) == [KeyDown("space"), KeyUp("space")]
-    assert presses(window.take_key_events_until_marker()) == ["a", "b"]
+    take_reports(inbox, 1)
+    assert presses(window.take_key_events_until_marker()) == []
+    assert inbox.empty()
 
 
-def test_a_release_reaching_the_keys_thread_while_its_grab_is_stuck_is_reported(running_keys: RunningKeys) -> None:
+@pytest.mark.parametrize("record_key", ["Ctrl+Alt+R", "Shift+R", "Super+R"])
+def test_another_record_key_from_the_settings_is_grabbed_instead_in_any_case(record_key: str) -> None:
+    with keys_running_on_xvfb(record_key) as running:
+        window = RecordingWindow()
+        xdotool("key", record_key.lower(), "key", "ctrl+space")
+        key_events = window.take_key_events_until_marker()
+        window.close()
+
+        assert running.inbox.get(timeout=SECONDS_TO_WAIT_FOR_X) == KeyDown()
+        assert presses(key_events) == ["space"]
+        assert running.inbox.empty()
+
+
+@pytest.mark.parametrize(
+    "record_key",
+    [pytest.param("ctrl+nosuchkey", id="unknown to X"), pytest.param("ctrl+F35", id="on no key of this keyboard")],
+)
+def test_a_record_key_no_key_types_is_rejected_naming_the_setting(running_keys: RunningKeys, record_key: str) -> None:
+    with pytest.raises(InvalidSettingsError, match="record_key"):
+        UbuntuKeys(queue.Queue(), record_key)
+
+
+def test_an_unknown_record_key_stops_the_start_with_exit_code_2(running_keys: RunningKeys, tmp_path: Path) -> None:
+    settings_folder = tmp_path / ".config" / "voice-assistant"
+    settings_folder.mkdir(parents=True)
+    (settings_folder / "settings.toml").write_text('record_key = "ctrl+nosuchkey"\n')
+    environment = {"HOME": str(tmp_path), "DISPLAY": os.environ["DISPLAY"]}
+
+    finished = subprocess.run(
+        [sys.executable, "-c", "from assistant.main import main; main()"],
+        env=environment,
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+
+    assert finished.returncode == 2
+    assert "record_key" in finished.stderr
+
+
+def test_auto_repeat_presses_are_reported_once(running_keys: RunningKeys) -> None:
     inbox: queue.Queue[InboxMessage] = queue.Queue()
-    keys = UbuntuKeys(inbox)
+    keys = UbuntuKeys(inbox, RECORD_KEY)
     space_keycode = display.Display().keysym_to_keycode(XK.XK_space)
 
-    keys._handle(built_key_event(event.KeyPress, space_keycode, time=1000))
-    keys._handle(built_key_event(event.KeyRelease, space_keycode, time=2000))
+    for time in [1000, 1500, 1530]:
+        keys._handle(built_key_event(event.KeyPress, space_keycode, time))
 
-    assert [inbox.get_nowait(), inbox.get_nowait()] == [KeyDown("space"), KeyUp("space")]
+    assert inbox.get_nowait() == KeyDown()
+    assert inbox.empty()
+
+
+def test_a_release_reaching_the_keys_thread_while_its_grab_is_stuck_ends_the_press(
+    running_keys: RunningKeys, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    inbox: queue.Queue[InboxMessage] = queue.Queue()
+    keys = UbuntuKeys(inbox, RECORD_KEY)
+    space_keycode = display.Display().keysym_to_keycode(XK.XK_space)
+    # The auto-repeat press that comes with the first release, then nothing after the real release.
+    pending_events = iter([built_key_event(event.KeyPress, space_keycode, 2000), None])
+    monkeypatch.setattr(keys, "_next_event_if_pending", lambda: next(pending_events))
+
+    keys._handle(built_key_event(event.KeyPress, space_keycode, 1000))
+    keys._handle(built_key_event(event.KeyRelease, space_keycode, 2000))
+    keys._handle(built_key_event(event.KeyRelease, space_keycode, 3000))
+    keys._handle(built_key_event(event.KeyPress, space_keycode, 4000))
+
+    assert [inbox.get_nowait(), inbox.get_nowait()] == [KeyDown(), KeyDown()]
     assert inbox.empty()
 
 
@@ -255,7 +324,7 @@ def built_key_event(event_class: type[rq.Event], keycode: int, time: int) -> rq.
         root_y=0,
         event_x=0,
         event_y=0,
-        state=0,
+        state=X.ControlMask,
         same_screen=1,
         sequence_number=0,
     )

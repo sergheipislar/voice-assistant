@@ -31,7 +31,7 @@ AUDIO = b"\x00\x00\x80\x3f"
 
 
 def stop_recording(post: Post, recording_number: int) -> None:
-    post(KeyDown("pause"), MicOpened(recording_number), KeyDown("pause"))
+    post(KeyDown(), MicOpened(recording_number), KeyDown())
 
 
 def stop_recording_with_audio_and_window(post: Post, recording_number: int) -> None:
@@ -176,7 +176,7 @@ def test_recording_stopped_before_the_microphone_opened_is_dropped(
     listener: FakeListener,
     late_answer: InboxMessage,
 ) -> None:
-    post(ModelLoaded(), KeyDown("pause"), KeyDown("pause"))
+    post(ModelLoaded(), KeyDown(), KeyDown())
     assert fake_microphone.stopped == [1]
     assert fake_delivery.windows_read == []
     assert listener.take_events() == []

@@ -3,9 +3,9 @@
 How the Ubuntu delivery worker (`assistant/adapters/ubuntu/delivery.py`) puts recognized text into the window
 that was focused at stop, and how the clipboard (`assistant/adapters/ubuntu/clipboard.py`) holds text for other
 programs (AD-5). Three X connections are involved: the delivery's own one for reading the focused window, the
-keys module's one for injecting keys (`ubuntu-keys.md`), and the clipboard's own one. Every job (text, a tapped
-space, a copy) waits on the worker's queue and runs one at a time, in order, on the `delivery` thread. How the
-core decides what to deliver is in `recording.md`.
+keys module's one for injecting keys (`ubuntu-keys.md`), and the clipboard's own one. Every job (text or a
+copy) waits on the worker's queue and runs one at a time, in order, on the `delivery` thread. How the core
+decides what to deliver is in `recording.md`.
 
 ## Reading the focused window at stop
 
@@ -38,16 +38,17 @@ sequenceDiagram
     Note over Worker: still the same window
     Worker->>Worker: line breaks become spaces
     Worker->>Keys: type_text(text), the text is all ASCII
-    Note over Keys: injection lock, Space ungrabbed and synced
+    Note over Keys: injection lock, recording key ungrabbed and synced
     Keys->>X: xdotool type -- text
     X->>Window: the key presses
-    Note over Keys: Space grabbed again, synced
+    Note over Keys: recording key grabbed again, synced
     Keys-->>Worker: returns: the text is in
     Worker->>Core: Delivered(job)
 ```
 
-English text never touches the clipboard. With the Space grab removed during typing, the keys thread never sees
-the spaces in the text (AD-4). Line breaks are typed as spaces, because only "send" presses Enter.
+English text never touches the clipboard. With the recording key grab removed during typing, the keys thread
+never sees the text, even while Serghei holds Ctrl (AD-4). Line breaks are typed as spaces, because only "send"
+presses Enter.
 
 ## Pasting other letters
 
