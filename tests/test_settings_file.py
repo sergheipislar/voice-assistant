@@ -13,6 +13,8 @@ def test_missing_settings_file_gives_all_defaults(tmp_path: Path) -> None:
     assert settings == Settings()
     assert settings.log_level == "INFO"
     assert settings.record_key == "ctrl+space"
+    assert settings.popup_seconds == 5.0
+    assert settings.popup_position == "bottom"
 
 
 def test_setting_in_the_file_overrides_its_default(tmp_path: Path) -> None:
@@ -22,6 +24,16 @@ def test_setting_in_the_file_overrides_its_default(tmp_path: Path) -> None:
     settings = load_settings(settings_path)
 
     assert settings.log_level == "DEBUG"
+
+
+def test_pop_up_settings_are_read_from_the_file(tmp_path: Path) -> None:
+    settings_path = tmp_path / "settings.toml"
+    settings_path.write_text('popup_seconds = 2\npopup_position = "top"\n')
+
+    settings = load_settings(settings_path)
+
+    assert settings.popup_seconds == 2.0
+    assert settings.popup_position == "top"
 
 
 def test_record_key_is_read_in_any_case(tmp_path: Path) -> None:
@@ -45,6 +57,8 @@ def test_record_key_is_read_in_any_case(tmp_path: Path) -> None:
         pytest.param("recording_cap_seconds = inf\n", "recording_cap_seconds", id="infinite seconds"),
         pytest.param('record_key = "cmd+r"\n', "record_key", id="unknown modifier"),
         pytest.param('record_key = "ctrl+"\n', "record_key", id="no key"),
+        pytest.param('popup_position = "left"\n', "popup_position", id="wrong popup position"),
+        pytest.param("popup_seconds = 0\n", "popup_seconds", id="zero popup seconds"),
     ],
 )
 def test_invalid_settings_file_is_rejected_naming_the_problem(

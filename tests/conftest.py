@@ -11,7 +11,15 @@ from assistant.core.settings import Settings
 
 # python-xlib is installed only on Linux.
 collect_ignore = (
-    [] if sys.platform == "linux" else ["test_ubuntu_keys.py", "test_ubuntu_delivery.py", "test_ubuntu_clipboard.py"]
+    []
+    if sys.platform == "linux"
+    else [
+        "test_ubuntu_keys.py",
+        "test_ubuntu_delivery.py",
+        "test_ubuntu_clipboard.py",
+        "test_ubuntu_monitors.py",
+        "test_popup.py",
+    ]
 )
 
 

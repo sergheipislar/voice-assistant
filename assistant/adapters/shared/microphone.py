@@ -9,7 +9,14 @@ import numpy as np
 import sounddevice as sd
 from faster_whisper.vad import VadOptions, get_speech_timestamps
 
-from assistant.core.messages import InboxMessage, MicFailed, MicOpened, RecordingAudio, SpeechSecond
+from assistant.core.messages import (
+    InboxMessage,
+    LoudnessMeasured,
+    MicFailed,
+    MicOpened,
+    RecordingAudio,
+    SpeechSecond,
+)
 
 SAMPLE_RATE = 16000
 # About 0.1 s per block, so a stop loses little of the end.
@@ -40,6 +47,11 @@ def has_speech(one_second: bytes) -> bool:
     samples = np.frombuffer(one_second, np.float32)
     speech_parts = get_speech_timestamps(samples, VadOptions())
     return len(speech_parts) > 0
+
+
+def loudness_of(block: bytes) -> float:
+    samples = np.frombuffer(block, np.float32)
+    return float(np.sqrt(np.mean(np.square(samples))))
 
 
 class Microphone:
@@ -85,6 +97,7 @@ class Microphone:
             match self._requests.get():
                 case BlockRecorded(samples):
                     audio += samples
+                    self._inbox.put(LoudnessMeasured(recording_number, loudness_of(samples)))
                 case StopRequested():
                     return bytes(audio)
             next_second_end = (checked_seconds + 1) * BYTES_PER_SECOND

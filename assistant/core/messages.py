@@ -26,6 +26,13 @@ class SpeechSecond:
 
 
 @dataclass(frozen=True)
+class LoudnessMeasured:
+    recording_number: int
+    # Root mean square of one 0.1 s block of samples, from 0 to 1.
+    loudness: float
+
+
+@dataclass(frozen=True)
 class MicFailed:
     recording_number: int
     reason: str
@@ -83,6 +90,7 @@ type InboxMessage = (
     | KeyDown
     | MicOpened
     | SpeechSecond
+    | LoudnessMeasured
     | MicFailed
     | RecordingAudio
     | FocusedWindow

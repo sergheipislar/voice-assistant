@@ -11,7 +11,14 @@ import sounddevice as sd
 
 from assistant.adapters.shared import microphone
 from assistant.adapters.shared.microphone import BLOCK_SAMPLES, SAMPLE_RATE, Microphone
-from assistant.core.messages import InboxMessage, MicFailed, MicOpened, RecordingAudio, SpeechSecond
+from assistant.core.messages import (
+    InboxMessage,
+    LoudnessMeasured,
+    MicFailed,
+    MicOpened,
+    RecordingAudio,
+    SpeechSecond,
+)
 
 SECONDS_TO_WAIT = 10.0
 type BlockCallback = Callable[[np.ndarray[Any, Any], int, Any, Any], None]
@@ -76,6 +83,10 @@ def take_messages_until_audio(inbox: queue.Queue[InboxMessage]) -> list[InboxMes
     return messages
 
 
+def without_loudness(messages: list[InboxMessage]) -> list[InboxMessage]:
+    return [message for message in messages if not isinstance(message, LoudnessMeasured)]
+
+
 def silence(seconds: float) -> np.ndarray[Any, Any]:
     return np.zeros(round(seconds * SAMPLE_RATE), dtype=np.float32)
 
@@ -112,7 +123,7 @@ def test_speech_gives_a_speech_second_for_each_full_second_the_detector_calls_sp
 
     messages = record_blocks(running_microphone, inbox, opened_streams, samples)
 
-    assert messages == [MicOpened(1), SpeechSecond(1), RecordingAudio(1, samples.tobytes())]
+    assert without_loudness(messages) == [MicOpened(1), SpeechSecond(1), RecordingAudio(1, samples.tobytes())]
     assert [len(second) for second in checked_seconds] == [SAMPLE_RATE, SAMPLE_RATE, SAMPLE_RATE]
 
 
@@ -121,7 +132,19 @@ def test_silence_gives_no_speech_second(
 ) -> None:
     messages = record_blocks(running_microphone, inbox, opened_streams, silence(3))
 
-    assert messages == [MicOpened(1), RecordingAudio(1, silence(3).tobytes())]
+    assert without_loudness(messages) == [MicOpened(1), RecordingAudio(1, silence(3).tobytes())]
+
+
+def test_each_block_gives_its_loudness_as_the_root_mean_square(
+    running_microphone: Microphone, inbox: queue.Queue[InboxMessage], opened_streams: list[FakeInputStream]
+) -> None:
+    loud_block = np.tile(np.array([0.5, -0.5], dtype=np.float32), BLOCK_SAMPLES // 2)
+    samples = np.concatenate([silence(0.1), loud_block])
+
+    messages = record_blocks(running_microphone, inbox, opened_streams, samples)
+
+    loudnesses = [message for message in messages if isinstance(message, LoudnessMeasured)]
+    assert loudnesses == [LoudnessMeasured(1, 0.0), LoudnessMeasured(1, 0.5)]
 
 
 def test_the_stream_is_started_before_mic_opened_and_closed_before_the_audio(

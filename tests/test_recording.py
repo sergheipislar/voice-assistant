@@ -3,8 +3,8 @@ import queue
 import pytest
 from fakes import FakeClock, FakeDelivery, FakeListener, FakeMicrophone, Post
 
-from assistant.core.events import CutOff, Error, RecordingStarted, RecordingStopped
-from assistant.core.messages import InboxMessage, KeyDown, MicFailed, MicOpened, SpeechSecond
+from assistant.core.events import CutOff, Error, RecordingLoudness, RecordingStarted, RecordingStopped
+from assistant.core.messages import InboxMessage, KeyDown, LoudnessMeasured, MicFailed, MicOpened, SpeechSecond
 from assistant.core.settings import Settings
 
 
@@ -128,6 +128,36 @@ def test_speech_second_of_a_stopped_recording_is_ignored(
     post()
 
     assert fake_microphone.stopped == [1, 2]
+
+
+def test_loudness_of_the_current_recording_is_announced(post: Post, listener: FakeListener) -> None:
+    start_recording(post, 1)
+    listener.take_events()
+
+    post(LoudnessMeasured(1, 0.25))
+
+    assert listener.take_events() == [RecordingLoudness(0.25)]
+
+
+def test_loudness_after_the_stop_is_dropped(post: Post, listener: FakeListener) -> None:
+    start_recording(post, 1)
+    post(KeyDown())
+    listener.take_events()
+
+    post(LoudnessMeasured(1, 0.25))
+
+    assert listener.take_events() == []
+
+
+def test_loudness_of_an_old_recording_is_dropped(post: Post, listener: FakeListener) -> None:
+    start_recording(post, 1)
+    post(KeyDown())
+    start_recording(post, 2)
+    listener.take_events()
+
+    post(LoudnessMeasured(1, 0.25))
+
+    assert listener.take_events() == []
 
 
 def test_microphone_failure_is_announced_and_goes_back_to_idle(

@@ -10,6 +10,7 @@ from assistant.core.messages import (
     FocusedWindow,
     InboxMessage,
     KeyDown,
+    LoudnessMeasured,
     MicFailed,
     MicOpened,
     ModelLoaded,
@@ -20,6 +21,7 @@ from assistant.core.messages import (
     TranscriptionFailed,
     WindowChanged,
 )
+from assistant.core.popup_fade import PopupFade
 from assistant.core.ports import Ports
 from assistant.core.recording import Recording
 from assistant.core.settings import Settings
@@ -32,6 +34,8 @@ class CoreLoop:
         self._inbox = inbox
         self.timers = Timers(ports.clock)
         self.events = EventAnnouncer()
+        popup_fade = PopupFade(self.timers, ports.clock, settings.popup_seconds, self.events)
+        self.events.subscribe_on_core_thread(popup_fade.see)
         self._text_delivery = TextDelivery(ports, self.events)
         self._recording = Recording(
             ports=ports, timers=self.timers, events=self.events, settings=settings, text_delivery=self._text_delivery
@@ -57,7 +61,7 @@ class CoreLoop:
                 self.timers.handle(message)
             case KeyDown():
                 self._recording.toggle()
-            case MicOpened() | SpeechSecond() | MicFailed():
+            case MicOpened() | SpeechSecond() | LoudnessMeasured() | MicFailed():
                 self._recording.handle(message)
             case RecordingAudio() | FocusedWindow() | ModelLoaded() | TextReady() | TranscriptionFailed():
                 self._text_delivery.handle(message)

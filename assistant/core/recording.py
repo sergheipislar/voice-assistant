@@ -3,8 +3,8 @@ and cap timers, and ignores microphone messages for any recording but the curren
 
 import logging
 
-from assistant.core.events import CutOff, Error, EventAnnouncer, RecordingStarted, RecordingStopped
-from assistant.core.messages import MicFailed, MicOpened, SpeechSecond
+from assistant.core.events import CutOff, Error, EventAnnouncer, RecordingLoudness, RecordingStarted, RecordingStopped
+from assistant.core.messages import LoudnessMeasured, MicFailed, MicOpened, SpeechSecond
 from assistant.core.ports import Ports
 from assistant.core.settings import Settings
 from assistant.core.text_delivery import TextDelivery
@@ -52,7 +52,7 @@ class Recording:
         self._text_delivery.wait_in_line(self._recording_number)
         self._events.announce(RecordingStopped())
 
-    def handle(self, message: MicOpened | SpeechSecond | MicFailed) -> None:
+    def handle(self, message: MicOpened | SpeechSecond | LoudnessMeasured | MicFailed) -> None:
         if not self._is_recording or message.recording_number != self._recording_number:
             logger.debug("ignored %s for a recording that is not current", message)
             return
@@ -61,6 +61,8 @@ class Recording:
                 self._mic_opened()
             case SpeechSecond():
                 self._push_back_silence_stop()
+            case LoudnessMeasured():
+                self._events.announce(RecordingLoudness(message.loudness))
             case MicFailed():
                 # Comes only instead of `MicOpened`, so no silence or cap timer is running yet: AD-8.
                 logger.warning("microphone failed: %s", message.reason)

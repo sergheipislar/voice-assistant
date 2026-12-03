@@ -17,6 +17,7 @@ sequenceDiagram
         Microphone->>Core: MicOpened(n)
         loop every 0.1 s
             PortAudio->>Microphone: block of samples
+            Microphone->>Core: LoudnessMeasured(n, root mean square of the block)
             opt the block completes a full second
                 Microphone->>Silero: get_speech_timestamps(that second)
                 opt Silero hears speech
@@ -35,8 +36,9 @@ sequenceDiagram
 
 `start` and `stop` only put a request on the microphone's own queue, and the PortAudio callback only puts its
 block there too, so the requests and the blocks are handled in order on the microphone thread. A silent second
-posts nothing. A recording that opened never gets `MicFailed`: a stream that goes quiet (a headset unplugged)
-ends with the audio it got. A block that arrives after the stop is dropped.
+posts nothing, but every block posts its loudness, for the pop-up's bars (`popup.md`). A recording that opened
+never gets `MicFailed`: a stream that goes quiet (a headset unplugged) ends with the audio it got.
+A block that arrives after the stop is dropped.
 
 ## Whisper: loading the model, then jobs
 
