@@ -16,7 +16,13 @@ repos:
         types_or: [python, toml]
       - id: mypy
         name: mypy
-        entry: uv run mypy assistant tests
+        entry: uv run mypy assistant tests scripts
+        language: system
+        pass_filenames: false
+        types_or: [python, toml]
+      - id: mypy-windows
+        name: mypy for Windows
+        entry: uv run mypy --platform win32 scripts
         language: system
         pass_filenames: false
         types_or: [python, toml]

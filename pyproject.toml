@@ -84,9 +84,9 @@ testpaths = ["tests"]
 strict = true
 plugins = ["pydantic.mypy"]
 
-# Neither ships type hints.
+# None of these ship type hints.
 [[tool.mypy.overrides]]
-module = ["faster_whisper", "faster_whisper.*", "sounddevice"]
+module = ["faster_whisper", "faster_whisper.*", "sounddevice", "pynput"]
 ignore_missing_imports = true
 
 [tool.importlinter]
