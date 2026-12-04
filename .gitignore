@@ -13,3 +13,6 @@ client/dist/
 
 # PyCharm project settings
 .idea/
+
+# BMAD planning output: its own local Git repository, never pushed
+/_bmad-output/
