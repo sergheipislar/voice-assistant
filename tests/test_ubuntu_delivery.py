@@ -211,3 +211,42 @@ def test_copies_and_text_run_in_job_order(running: RunningDelivery, window: Acti
 
     assert running.next_answer() == Delivered(1)
     assert read_selection("CLIPBOARD") == "Bună"
+
+
+def test_backspace_is_pressed_as_many_times_as_asked(running: RunningDelivery, window: ActiveWindow) -> None:
+    running.delivery.erase(1, window.window_id, 3)
+
+    assert running.next_answer() == Delivered(1)
+    assert window.pressed_keysyms() == [XK.XK_BackSpace] * 3
+
+
+def test_enter_is_pressed_once(running: RunningDelivery, window: ActiveWindow) -> None:
+    running.delivery.press_enter(1, window.window_id)
+
+    assert running.next_answer() == Delivered(1)
+    assert window.pressed_keysyms() == [XK.XK_Return]
+
+
+def test_no_backspace_or_enter_when_the_focus_moved(running: RunningDelivery, window: ActiveWindow) -> None:
+    other_window = ActiveWindow()
+    try:
+        running.delivery.erase(1, window.window_id, 3)
+        running.delivery.press_enter(2, window.window_id)
+
+        assert running.next_answer() == WindowChanged(1)
+        assert running.next_answer() == WindowChanged(2)
+        assert other_window.pressed_keysyms() == []
+    finally:
+        other_window.close()
+
+
+def test_a_failed_key_press_is_reported(
+    running: RunningDelivery, window: ActiveWindow, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def fail_key_press(key_name: str, count: int) -> None:
+        raise subprocess.CalledProcessError(1, ["xdotool", "key", key_name])
+
+    monkeypatch.setattr(running.keys, "press_key", fail_key_press)
+    running.delivery.press_enter(1, window.window_id)
+
+    assert running.next_answer() == DeliveryFailed(1, "xdotool exited with code 1")

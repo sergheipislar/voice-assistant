@@ -4,7 +4,24 @@ from pathlib import Path
 import pytest
 
 from assistant.adapters.shared.settings_file import InvalidSettingsError, load_settings
+from assistant.core.command_phrases import ENGLISH
 from assistant.core.settings import Settings
+
+FULL_ROMANIAN_TABLE = """
+[commands.ro]
+names = ["asistent", "asistentule"]
+undo = ["anulează", "anulează asta"]
+send = ["trimite", "trimite acum"]
+switch_language = ["schimbă limba în", "schimbă limba pe"]
+
+[commands.ro.language_names]
+en = ["engleză"]
+ro = ["română"]
+es = ["spaniolă"]
+bg = ["bulgară"]
+ru = ["rusă"]
+uk = ["ucraineană"]
+"""
 
 
 def test_missing_settings_file_gives_all_defaults(tmp_path: Path) -> None:
@@ -45,6 +62,16 @@ def test_record_key_is_read_in_any_case(tmp_path: Path) -> None:
     assert settings.record_key == "CTRL+Alt+r"
 
 
+def test_language_table_in_the_file_replaces_that_languages_defaults(tmp_path: Path) -> None:
+    settings_path = tmp_path / "settings.toml"
+    settings_path.write_text(FULL_ROMANIAN_TABLE)
+
+    settings = load_settings(settings_path)
+
+    assert settings.commands.ro.send == ("trimite", "trimite acum")
+    assert settings.commands.en == ENGLISH
+
+
 @pytest.mark.parametrize(
     ("settings_text", "named_in_error"),
     [
@@ -59,6 +86,11 @@ def test_record_key_is_read_in_any_case(tmp_path: Path) -> None:
         pytest.param('record_key = "ctrl+"\n', "record_key", id="no key"),
         pytest.param('popup_position = "left"\n', "popup_position", id="wrong popup position"),
         pytest.param("popup_seconds = 0\n", "popup_seconds", id="zero popup seconds"),
+        pytest.param('[commands.ro]\nnames = ["asistent"]\n', "commands.ro.undo", id="partial language table"),
+        pytest.param('[commands.fr]\nnames = ["assistant"]\n', "commands.fr", id="language not offered"),
+        pytest.param(
+            FULL_ROMANIAN_TABLE.replace("names = ", "nmes = "), "commands.ro.nmes", id="unknown key in language table"
+        ),
     ],
 )
 def test_invalid_settings_file_is_rejected_naming_the_problem(

@@ -1,4 +1,4 @@
-"""The Ubuntu keys module: grabs the recording key through X11, and injects every key the program types (AD-4)."""
+"""The Ubuntu keys module: grabs the recording key through X11, and injects every key the program presses (AD-4)."""
 
 import contextlib
 import queue
@@ -63,6 +63,11 @@ class UbuntuKeys:
         """Presses Shift+Insert, which pastes in terminals and other programs alike, unlike Ctrl+V."""
         with self._injecting_with_record_key_ungrabbed():
             subprocess.run(["xdotool", "key", "shift+Insert"], check=True)
+
+    def press_key(self, key_name: str, count: int) -> None:
+        """Presses the X key `count` times and returns once they are in. Raises `CalledProcessError` on failure."""
+        with self._injecting_with_record_key_ungrabbed():
+            subprocess.run(["xdotool", "key", "--repeat", str(count), key_name], check=True)
 
     @contextlib.contextmanager
     def _injecting_with_record_key_ungrabbed(self) -> Iterator[None]:

@@ -65,7 +65,9 @@ with "…".
 
 Lines: `RecordingStopped` "Stopped", `ModelLoading` "Model loading…", `Working` "Working…", `TextTyped` the text,
 `NothingHeard` "Nothing heard", `CopiedWindowChanged` "Window changed, text copied", `CopiedTypingFailed` "Typing
-failed, text copied", `Error(reason)` "Error: reason". After `CutOff` (which comes right after
+failed, text copied", `Error(reason)` "Error: reason", `Sent` "Sent", `UndoDone` "Undone",
+`LanguageChanged(language)` "Language: Romanian" (the English name of the language), `UndoRefused(reason)` "Can't
+undo: reason", `SendRefused(reason)` "Not sent: reason". After `CutOff` (which comes right after
 `RecordingStopped`), each line starts with "Cut off at the time limit." up to and including the next final message,
 or until a recording starts.
 

@@ -59,7 +59,7 @@ def test_recording_goes_to_whisper_once_audio_and_window_are_in(
     assert listener.take_events() == [Working()]
 
 
-def test_next_recording_goes_to_whisper_only_after_the_previous_text(
+def test_next_recording_goes_to_whisper_only_after_the_previous_delivery_answered(
     post: Post, fake_recognizer: FakeRecognizer
 ) -> None:
     post(ModelLoaded())
@@ -69,7 +69,9 @@ def test_next_recording_goes_to_whisper_only_after_the_previous_text(
     assert [call.recording_number for call in fake_recognizer.transcribed] == [1]
 
     post(TextReady(1, "Hello."))
+    assert [call.recording_number for call in fake_recognizer.transcribed] == [1]
 
+    post(Delivered(1))
     assert [call.recording_number for call in fake_recognizer.transcribed] == [1, 2]
 
 
@@ -157,7 +159,7 @@ def test_recordings_wait_in_order_while_the_model_loads(
     post(ModelLoaded())
     assert [call.recording_number for call in fake_recognizer.transcribed] == [1]
 
-    post(TextReady(1, "Hello."))
+    post(TextReady(1, "Hello."), Delivered(1))
     assert [call.recording_number for call in fake_recognizer.transcribed] == [1, 2]
 
 
@@ -194,19 +196,21 @@ def test_each_recording_is_typed_into_its_own_window(post: Post, fake_delivery: 
     stop_recording(post, 2)
     post(FocusedWindow(1, "editor"), FocusedWindow(2, "terminal"), RecordingAudio(1, AUDIO), RecordingAudio(2, AUDIO))
 
-    post(TextReady(1, "Hello."), TextReady(2, "ls"))
+    post(TextReady(1, "Hello."), Delivered(1), TextReady(2, "ls"))
 
     assert fake_delivery.delivered == [DeliverCall(1, "editor", "Hello."), DeliverCall(2, "terminal", "ls")]
 
 
-def test_typing_results_match_their_own_job(post: Post, fake_delivery: FakeDelivery, listener: FakeListener) -> None:
+def test_job_after_a_copied_text_reports_its_own_text(
+    post: Post, fake_delivery: FakeDelivery, listener: FakeListener
+) -> None:
     post(ModelLoaded())
     stop_recording_with_audio_and_window(post, 1)
     stop_recording_with_audio_and_window(post, 2)
-    post(TextReady(1, "Hello."), TextReady(2, "World."))
+    post(TextReady(1, "Hello."), WindowChanged(1), TextReady(2, "World."))
     listener.take_events()
 
-    post(WindowChanged(1), Delivered(2))
+    post(Delivered(2))
 
     assert fake_delivery.copied == ["Hello."]
-    assert listener.take_events() == [CopiedWindowChanged("Hello."), TextTyped("World.")]
+    assert listener.take_events() == [TextTyped("World.")]

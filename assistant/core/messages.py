@@ -85,6 +85,8 @@ class DeliveryFailed:
     reason: str
 
 
+type DeliveryResult = Delivered | WindowChanged | DeliveryFailed
+
 type InboxMessage = (
     TimerFired
     | KeyDown

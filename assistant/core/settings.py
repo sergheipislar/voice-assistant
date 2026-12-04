@@ -4,10 +4,37 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from assistant.core.command_phrases import (
+    BULGARIAN,
+    ENGLISH,
+    ROMANIAN,
+    RUSSIAN,
+    SPANISH,
+    UKRAINIAN,
+    CommandPhrases,
+    Language,
+)
+
 # TOML allows `inf`, which would schedule a timer that never fires.
 type Seconds = Annotated[float, Field(gt=0, allow_inf_nan=False)]
 # The format is in AD-4. The keys adapter checks that the key exists.
 type RecordKey = Annotated[str, Field(pattern=r"(?i)^((ctrl|alt|shift|super)\+)*[^+\s]+$")]
+
+
+class Commands(BaseModel):
+    """One phrase table per offered language, written as `[commands.<code>]` in the settings file (AD-6)."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    en: CommandPhrases = ENGLISH
+    ro: CommandPhrases = ROMANIAN
+    es: CommandPhrases = SPANISH
+    bg: CommandPhrases = BULGARIAN
+    ru: CommandPhrases = RUSSIAN
+    uk: CommandPhrases = UKRAINIAN
+
+    def by_language(self) -> dict[Language, CommandPhrases]:
+        return {"en": self.en, "ro": self.ro, "es": self.es, "bg": self.bg, "ru": self.ru, "uk": self.uk}
 
 
 class Settings(BaseModel):
@@ -20,3 +47,4 @@ class Settings(BaseModel):
     recording_cap_seconds: Seconds = 300.0
     popup_seconds: Seconds = 5.0
     popup_position: Literal["bottom", "top"] = "bottom"
+    commands: Commands = Commands()

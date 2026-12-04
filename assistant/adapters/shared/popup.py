@@ -8,12 +8,14 @@ from collections import deque
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 
+from assistant.core.command_phrases import Language
 from assistant.core.events import (
     CopiedTypingFailed,
     CopiedWindowChanged,
     CutOff,
     Error,
     FinalEvent,
+    LanguageChanged,
     ModelLoading,
     NothingHeard,
     OutgoingEvent,
@@ -21,7 +23,11 @@ from assistant.core.events import (
     RecordingLoudness,
     RecordingStarted,
     RecordingStopped,
+    SendRefused,
+    Sent,
     TextTyped,
+    UndoDone,
+    UndoRefused,
     Working,
 )
 from assistant.core.settings import Settings
@@ -55,6 +61,16 @@ FIXED_LINES: dict[type[OutgoingEvent], str] = {
     NothingHeard: "Nothing heard",
     CopiedWindowChanged: "Window changed, text copied",
     CopiedTypingFailed: "Typing failed, text copied",
+    Sent: "Sent",
+    UndoDone: "Undone",
+}
+LANGUAGE_NAMES: dict[Language, str] = {
+    "en": "English",
+    "ro": "Romanian",
+    "es": "Spanish",
+    "bg": "Bulgarian",
+    "ru": "Russian",
+    "uk": "Ukrainian",
 }
 
 
@@ -73,6 +89,12 @@ def popup_text(event: OutgoingEvent) -> str | None:
             return cut_long_text(text)
         case Error(reason):
             return cut_long_text(f"Error: {reason}")
+        case LanguageChanged(language):
+            return f"Language: {LANGUAGE_NAMES[language]}"
+        case UndoRefused(reason):
+            return f"Can't undo: {reason}"
+        case SendRefused(reason):
+            return f"Not sent: {reason}"
     return FIXED_LINES.get(type(event))
 
 

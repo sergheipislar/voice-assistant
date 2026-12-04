@@ -72,10 +72,25 @@ class DeliverCall:
     text: str
 
 
+@dataclass(frozen=True)
+class EraseCall:
+    job_number: int
+    window: object
+    character_count: int
+
+
+@dataclass(frozen=True)
+class EnterCall:
+    job_number: int
+    window: object
+
+
 @dataclass
 class FakeDelivery:
     windows_read: list[int] = field(default_factory=list)
     delivered: list[DeliverCall] = field(default_factory=list)
+    erased: list[EraseCall] = field(default_factory=list)
+    enters: list[EnterCall] = field(default_factory=list)
     copied: list[str] = field(default_factory=list)
 
     def read_focused_window(self, recording_number: int) -> None:
@@ -83,6 +98,12 @@ class FakeDelivery:
 
     def deliver(self, job_number: int, window: object, text: str) -> None:
         self.delivered.append(DeliverCall(job_number, window, text))
+
+    def erase(self, job_number: int, window: object, character_count: int) -> None:
+        self.erased.append(EraseCall(job_number, window, character_count))
+
+    def press_enter(self, job_number: int, window: object) -> None:
+        self.enters.append(EnterCall(job_number, window))
 
     def copy(self, text: str) -> None:
         self.copied.append(text)

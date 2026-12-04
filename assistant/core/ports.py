@@ -33,7 +33,7 @@ class RecognizerPort(Protocol):
 
 
 class DeliveryPort(Protocol):
-    """Typing, the focused window and the clipboard (AD-5)."""
+    """Typing, Backspace and Enter, the focused window and the clipboard (AD-5)."""
 
     def read_focused_window(self, recording_number: int) -> None:
         """Answers with `FocusedWindow` at once, never behind typing."""
@@ -41,6 +41,14 @@ class DeliveryPort(Protocol):
 
     def deliver(self, job_number: int, window: object, text: str) -> None:
         """Types only if `window` still has focus. Answers with `Delivered`, `WindowChanged` or `DeliveryFailed`."""
+        ...
+
+    def erase(self, job_number: int, window: object, character_count: int) -> None:
+        """Presses Backspace `character_count` times, only if `window` still has focus. Answers like `deliver`."""
+        ...
+
+    def press_enter(self, job_number: int, window: object) -> None:
+        """Presses Enter only if `window` still has focus. Answers like `deliver`."""
         ...
 
     def copy(self, text: str) -> None: ...

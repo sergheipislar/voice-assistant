@@ -2,7 +2,8 @@
 
 How a recording starts and stops, and how its text reaches the window that was focused when it stopped.
 Every arrow into the core is a message on the inbox; every arrow out of it returns at once (AD-2). The core is
-`assistant/core/`: `recording.py` and `text_delivery.py`, routed by `loop.py`.
+`assistant/core/`: `recording.py` and `text_delivery.py`, routed by `loop.py`. A text that is a command (undo,
+send, switch language) runs instead of being typed: see `commands.md`.
 
 ## Press the recording key to start
 
@@ -92,8 +93,8 @@ sequenceDiagram
         Core->>Listeners: ModelLoading
         Whisper->>Core: ModelLoaded (once)
     end
-    Note over Core: recording n-1's result is in
-    Core->>Whisper: transcribe(n, audio, "en")
+    Note over Core: recording n-1 has fully finished
+    Core->>Whisper: transcribe(n, audio, language)
     Core->>Listeners: Working
     alt Whisper fails
         Whisper->>Core: TranscriptionFailed(n, reason)
@@ -101,7 +102,7 @@ sequenceDiagram
     else text is empty
         Whisper->>Core: TextReady(n, "")
         Core->>Listeners: NothingHeard
-    else text
+    else text that is not a command
         Whisper->>Core: TextReady(n, text)
         Core->>Delivery: deliver(job, window, text)
         Delivery->>Core: Delivered(job)
@@ -110,8 +111,10 @@ sequenceDiagram
     Note over Core: recording n+1 goes to Whisper next
 ```
 
-Stopped recordings wait in a line and go to Whisper one at a time, in order (AD-8). Job numbers count from 1,
-separately from recording numbers.
+Stopped recordings wait in a line and go to Whisper one at a time, in order (AD-8). Recording n+1 goes to Whisper
+only once recording n has fully finished: Whisper failed, nothing was heard, its text was typed or copied, or its
+command was done (its Backspaces or Enter answered). So an undo never races the typing before it. The language is
+`en` until a "switch language" command changes it. Job numbers count from 1, separately from recording numbers.
 
 ## Window changed or typing failed
 

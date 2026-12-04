@@ -4,6 +4,8 @@ import queue
 from collections.abc import Callable
 from dataclasses import dataclass
 
+from assistant.core.command_phrases import Language
+
 
 @dataclass(frozen=True)
 class OutgoingEvent:
@@ -67,6 +69,31 @@ class CopiedTypingFailed(FinalEvent):
 
 @dataclass(frozen=True)
 class Error(FinalEvent):
+    reason: str
+
+
+@dataclass(frozen=True)
+class Sent(FinalEvent):
+    pass
+
+
+@dataclass(frozen=True)
+class UndoDone(FinalEvent):
+    pass
+
+
+@dataclass(frozen=True)
+class LanguageChanged(FinalEvent):
+    language: Language
+
+
+@dataclass(frozen=True)
+class UndoRefused(FinalEvent):
+    reason: str
+
+
+@dataclass(frozen=True)
+class SendRefused(FinalEvent):
     reason: str
 
 

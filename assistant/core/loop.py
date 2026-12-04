@@ -36,7 +36,7 @@ class CoreLoop:
         self.events = EventAnnouncer()
         popup_fade = PopupFade(self.timers, ports.clock, settings.popup_seconds, self.events)
         self.events.subscribe_on_core_thread(popup_fade.see)
-        self._text_delivery = TextDelivery(ports, self.events)
+        self._text_delivery = TextDelivery(ports, self.events, settings.commands)
         self._recording = Recording(
             ports=ports, timers=self.timers, events=self.events, settings=settings, text_delivery=self._text_delivery
         )
@@ -66,6 +66,6 @@ class CoreLoop:
             case RecordingAudio() | FocusedWindow() | ModelLoaded() | TextReady() | TranscriptionFailed():
                 self._text_delivery.handle(message)
             case Delivered() | WindowChanged() | DeliveryFailed():
-                self._text_delivery.handle_typing_result(message)
+                self._text_delivery.handle_delivery_result(message)
             case _:
                 assert_never(message)

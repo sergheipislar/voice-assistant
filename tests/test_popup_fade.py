@@ -40,6 +40,11 @@ STOPPED_WITH_AUDIO_AND_WINDOW: list[InboxMessage] = [
             id="typing-failed",
         ),
         pytest.param([*STOPPED_WITH_AUDIO_AND_WINDOW, TranscriptionFailed(1, "out of memory")], id="whisper-failed"),
+        pytest.param([*STOPPED_WITH_AUDIO_AND_WINDOW, TextReady(1, "Assistant, send."), Delivered(1)], id="sent"),
+        pytest.param(
+            [*STOPPED_WITH_AUDIO_AND_WINDOW, TextReady(1, "Assistant, switch language to Romanian.")],
+            id="language-changed",
+        ),
         pytest.param([KeyDown(), MicFailed(1, "no microphone found")], id="microphone-failed"),
     ],
 )

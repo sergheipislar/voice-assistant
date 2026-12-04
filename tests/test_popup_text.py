@@ -1,10 +1,12 @@
 import pytest
 
 from assistant.adapters.shared.popup import bar_heights, popup_text
+from assistant.core.command_phrases import Language
 from assistant.core.events import (
     CopiedTypingFailed,
     CopiedWindowChanged,
     Error,
+    LanguageChanged,
     ModelLoading,
     NothingHeard,
     OutgoingEvent,
@@ -12,7 +14,11 @@ from assistant.core.events import (
     RecordingLoudness,
     RecordingStarted,
     RecordingStopped,
+    SendRefused,
+    Sent,
     TextTyped,
+    UndoDone,
+    UndoRefused,
     Working,
 )
 
@@ -28,6 +34,10 @@ from assistant.core.events import (
         pytest.param(CopiedWindowChanged("Hello."), "Window changed, text copied", id="window-changed"),
         pytest.param(CopiedTypingFailed("Hello."), "Typing failed, text copied", id="typing-failed"),
         pytest.param(Error("no microphone found"), "Error: no microphone found", id="error"),
+        pytest.param(Sent(), "Sent", id="sent"),
+        pytest.param(UndoDone(), "Undone", id="undone"),
+        pytest.param(UndoRefused("already sent"), "Can't undo: already sent", id="undo-refused"),
+        pytest.param(SendRefused("window changed"), "Not sent: window changed", id="send-refused"),
         pytest.param(RecordingStarted(), None, id="recording-started-shows-bars"),
         pytest.param(RecordingLoudness(0.5), None, id="loudness-moves-bars"),
         pytest.param(PopupHide(), None, id="hide"),
@@ -35,6 +45,21 @@ from assistant.core.events import (
 )
 def test_popup_text(event: OutgoingEvent, line: str | None) -> None:
     assert popup_text(event) == line
+
+
+@pytest.mark.parametrize(
+    ("language", "line"),
+    [
+        pytest.param("en", "Language: English", id="en"),
+        pytest.param("ro", "Language: Romanian", id="ro"),
+        pytest.param("es", "Language: Spanish", id="es"),
+        pytest.param("bg", "Language: Bulgarian", id="bg"),
+        pytest.param("ru", "Language: Russian", id="ru"),
+        pytest.param("uk", "Language: Ukrainian", id="uk"),
+    ],
+)
+def test_language_changed_names_the_language_in_english(language: Language, line: str) -> None:
+    assert popup_text(LanguageChanged(language)) == line
 
 
 def test_text_over_200_characters_is_cut() -> None:
