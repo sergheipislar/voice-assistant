@@ -4,13 +4,15 @@ import queue
 import threading
 from collections.abc import Iterator
 from dataclasses import dataclass, field
+from pathlib import Path
 
 import numpy as np
 import pytest
+from fakes import place_fake_model
 
 from assistant.adapters.shared import whisper
 from assistant.adapters.shared.microphone import SAMPLE_RATE
-from assistant.adapters.shared.whisper import Whisper
+from assistant.adapters.shared.whisper import Whisper, is_model_present
 from assistant.core.messages import InboxMessage, ModelLoaded, TextReady, TranscriptionFailed
 
 SECONDS_TO_WAIT = 10.0
@@ -27,6 +29,7 @@ class ModelOptions:
     model_name: str
     compute_type: str
     cpu_threads: int
+    download_root: str
     local_files_only: bool
 
 
@@ -54,14 +57,14 @@ def start_whisper(
     built_models: list[FakeWhisperModel] = []
 
     def build_fake_model(
-        model_name: str, compute_type: str, cpu_threads: int, local_files_only: bool
+        model_name: str, compute_type: str, cpu_threads: int, download_root: str, local_files_only: bool
     ) -> FakeWhisperModel:
-        options = ModelOptions(model_name, compute_type, cpu_threads, local_files_only)
+        options = ModelOptions(model_name, compute_type, cpu_threads, download_root, local_files_only)
         built_models.append(FakeWhisperModel(options, iter(answers)))
         return built_models[-1]
 
     monkeypatch.setattr(whisper, "WhisperModel", build_fake_model)
-    the_whisper = Whisper(inbox, "large-v3", "int8", 8)
+    the_whisper = Whisper(inbox, Path("/models"), "int8", 8)
     whisper_thread = threading.Thread(target=the_whisper.run_forever, name="whisper", daemon=True)
     whisper_thread.start()
     return the_whisper, built_models
@@ -77,7 +80,7 @@ def test_loads_the_model_once_then_hears_the_given_language_and_trims_the_text(
     assert inbox.get(timeout=SECONDS_TO_WAIT) == ModelLoaded()
     assert inbox.get(timeout=SECONDS_TO_WAIT) == TextReady(1, "Bună ziua.")
     [model] = built_models
-    assert model.options == ModelOptions("large-v3", "int8", 8, local_files_only=True)
+    assert model.options == ModelOptions("large-v3", "int8", 8, "/models", local_files_only=True)
     assert model.languages_heard == ["ro"]
 
 
@@ -92,3 +95,18 @@ def test_a_failed_job_is_reported_and_the_next_job_still_runs(
     assert inbox.get(timeout=SECONDS_TO_WAIT) == ModelLoaded()
     assert inbox.get(timeout=SECONDS_TO_WAIT) == TranscriptionFailed(1, "out of memory")
     assert inbox.get(timeout=SECONDS_TO_WAIT) == TextReady(2, "Hello.")
+
+
+def test_the_model_is_present_only_once_its_folder_holds_it(tmp_path: Path) -> None:
+    assert not is_model_present(tmp_path)
+
+    place_fake_model(tmp_path)
+
+    assert is_model_present(tmp_path)
+
+
+def test_a_snapshot_without_the_model_file_is_not_present(tmp_path: Path) -> None:
+    place_fake_model(tmp_path)
+    next(tmp_path.glob("models--*/snapshots/*/model.bin")).unlink()
+
+    assert not is_model_present(tmp_path)

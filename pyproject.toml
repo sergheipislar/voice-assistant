@@ -6,6 +6,8 @@ requires-python = "==3.12.*"
 dependencies = [
     "pydantic==2.14.3",
     "faster-whisper==1.2.1",
+    # `setup` downloads the model with it directly, to show the progress bar faster-whisper hides.
+    "huggingface-hub==2.5.0",
     "ctranslate2==4.9.1",
     "onnxruntime==1.32.0",
     # faster-whisper 1.2.1 calls av.open(metadata_errors=...), which PyAV 19 removed.
@@ -138,6 +140,13 @@ ignore_imports = [
     "assistant.adapters.shared.whisper -> faster_whisper",
     "assistant.adapters.shared.microphone -> faster_whisper",
 ]
+
+[[tool.importlinter.contracts]]
+name = "only the Whisper adapter imports huggingface_hub"
+type = "forbidden"
+source_modules = ["assistant"]
+forbidden_modules = ["huggingface_hub"]
+ignore_imports = ["assistant.adapters.shared.whisper -> huggingface_hub"]
 
 [[tool.importlinter.contracts]]
 name = "core never imports faster_whisper, sounddevice or numpy"

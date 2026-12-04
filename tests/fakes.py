@@ -2,10 +2,18 @@
 
 import queue
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Protocol
 
 from assistant.core.events import OutgoingEvent
 from assistant.core.messages import InboxMessage, TimerFired
+
+
+class ProcessEndedError(Exception):
+    """Raised in place of `os._exit`, so a test sees the exit code the supervisor ends the process with."""
+
+    def __init__(self, exit_code: int) -> None:
+        self.exit_code = exit_code
 
 
 class Post(Protocol):
@@ -120,3 +128,13 @@ class FakeListener:
         while not self.events_queue.empty():
             events.append(self.events_queue.get_nowait())
         return events
+
+
+def place_fake_model(model_folder: Path) -> None:
+    """The model in the Hugging Face cache layout, with an empty `model.bin`: enough for the model-present check, not
+    to load it."""
+    repository_folder = model_folder / "models--Systran--faster-whisper-large-v3"
+    (repository_folder / "refs").mkdir(parents=True)
+    (repository_folder / "refs" / "main").write_text("fake-commit")
+    (repository_folder / "snapshots" / "fake-commit").mkdir(parents=True)
+    (repository_folder / "snapshots" / "fake-commit" / "model.bin").touch()

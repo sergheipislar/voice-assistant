@@ -10,8 +10,12 @@ from assistant.core.settings import Settings
 SETTINGS_PATH = Path.home() / ".config" / "voice-assistant" / "settings.toml"
 
 
-class InvalidSettingsError(Exception):
-    """The settings file can't be used. A restart can't fix this, so the program exits with code 2 (AD-12)."""
+class CannotRunError(Exception):
+    """A failure a restart can't fix, so the program stops with exit code 2, "don't restart" (AD-12)."""
+
+
+class InvalidSettingsError(CannotRunError):
+    """The settings file can't be used."""
 
 
 def load_settings(settings_path: Path = SETTINGS_PATH) -> Settings:

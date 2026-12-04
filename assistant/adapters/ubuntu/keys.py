@@ -10,10 +10,12 @@ from collections.abc import Iterator
 # Two threads share the one display connection: the keys thread reads events, the delivery worker types.
 import Xlib.threaded  # noqa: F401
 from Xlib import XK, X, display
+from Xlib.error import BadAccess, CatchError, ConnectionClosedError
 from Xlib.ext import ge, xinput
 from Xlib.protocol import rq
 
-from assistant.adapters.shared.settings_file import InvalidSettingsError
+from assistant.adapters.shared.settings_file import CannotRunError, InvalidSettingsError
+from assistant.adapters.shared.supervisor import Supervisor
 from assistant.core.messages import InboxMessage, KeyDown
 
 # XI2 raw key event after the generic event header: deviceid, time, detail (the keycode), sourceid.
@@ -27,10 +29,12 @@ KEYSYMS_BY_LOWERCASE_NAME: dict[str, int] = {
 
 
 class UbuntuKeys:
-    def __init__(self, inbox: queue.Queue[InboxMessage], record_key: str) -> None:
+    def __init__(self, inbox: queue.Queue[InboxMessage], record_key: str, supervisor: Supervisor) -> None:
         """`record_key` is the setting (AD-4). Raises `InvalidSettingsError` when no key on this keyboard is named
         that way."""
         self._inbox = inbox
+        self._record_key = record_key
+        self._supervisor = supervisor
         self._display = display.Display()
         self._root = self._display.screen().root
         *modifier_names, key_name = record_key.lower().split("+")
@@ -41,8 +45,24 @@ class UbuntuKeys:
         self._is_record_key_down = False
         # One injection at a time, each with the recording key grab removed around it.
         self._injecting = threading.Lock()
+        # Set once by `release`, from any thread; from then on the key is never grabbed again (AD-4).
+        self._is_released = False
 
     def run_forever(self) -> None:
+        try:
+            self._grab_and_read_keys()
+        except ConnectionClosedError:
+            # The session is ending: a normal stop (AD-12).
+            self._supervisor.request_stop(0, "display connection lost")
+
+    def release(self) -> None:
+        self._is_released = True
+        # Once the connection is gone, the X server has already dropped the grab itself.
+        with contextlib.suppress(ConnectionClosedError):
+            self._ungrab_record_key()
+            self._display.sync()
+
+    def _grab_and_read_keys(self) -> None:
         self._grab_record_key()
         # From XInput 2.1 on, raw events arrive even while a grab is active, such as the one an auto-repeat
         # press starts. python-xlib's own `query_version` announces 2.0, which would lose those releases.
@@ -78,8 +98,8 @@ class UbuntuKeys:
             try:
                 yield
             finally:
-                self._grab_record_key()
-                self._display.sync()
+                if not self._is_released:
+                    self._grab_record_key()
 
     def _handle(self, event: rq.Event) -> None:
         if event.type == X.KeyPress:
@@ -162,8 +182,16 @@ class UbuntuKeys:
         return [0, X.LockMask, num_lock_mask, X.LockMask | num_lock_mask]
 
     def _grab_record_key(self) -> None:
+        """Raises `CannotRunError` when another program already holds the recording key."""
+        refusal = CatchError(BadAccess)
         for modifiers in self._grabbed_modifiers:
-            self._root.grab_key(self._record_keycode, modifiers, False, X.GrabModeAsync, X.GrabModeAsync)
+            self._root.grab_key(
+                self._record_keycode, modifiers, False, X.GrabModeAsync, X.GrabModeAsync, onerror=refusal
+            )
+        # The refusal arrives as an error only once the X server has answered.
+        self._display.sync()
+        if refusal.get_error() is not None:
+            raise CannotRunError(f"record_key {self._record_key} is taken by another program")
 
     def _ungrab_record_key(self) -> None:
         for modifiers in self._grabbed_modifiers:

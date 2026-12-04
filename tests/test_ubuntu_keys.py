@@ -1,22 +1,20 @@
 """The Ubuntu keys module against a private, invisible X server (Xvfb), driven by xdotool (AD-11)."""
 
 import contextlib
-import os
 import queue
 import select
 import subprocess
-import sys
 import threading
 from collections.abc import Iterator
 from dataclasses import dataclass
-from pathlib import Path
 
 import pytest
-from x_server import SECONDS_TO_WAIT_FOR_X, needs_x_server, run_until_the_x_server_ends, start_xvfb, xdotool
+from x_server import SECONDS_TO_WAIT_FOR_X, needs_x_server, start_xvfb, xdotool
 from Xlib import XK, X, display
 from Xlib.protocol import event, rq
 
-from assistant.adapters.shared.settings_file import InvalidSettingsError
+from assistant.adapters.shared.settings_file import CannotRunError, InvalidSettingsError
+from assistant.adapters.shared.supervisor import StopRequest, Supervisor
 from assistant.adapters.ubuntu.keys import UbuntuKeys
 from assistant.core.messages import InboxMessage, KeyDown
 
@@ -112,6 +110,8 @@ def wait_until_grabbed(inbox: queue.Queue[InboxMessage], record_key: str) -> Non
 class RunningKeys:
     keys: UbuntuKeys
     inbox: queue.Queue[InboxMessage]
+    supervisor: Supervisor
+    keys_thread: threading.Thread
 
 
 @contextlib.contextmanager
@@ -121,13 +121,12 @@ def keys_running_on_xvfb(record_key: str) -> Iterator[RunningKeys]:
         with pytest.MonkeyPatch.context() as monkeypatch:
             monkeypatch.setenv("DISPLAY", display_name)
             inbox: queue.Queue[InboxMessage] = queue.Queue()
-            keys = UbuntuKeys(inbox, record_key)
-            keys_thread = threading.Thread(
-                target=run_until_the_x_server_ends, args=[keys.run_forever], name="keys", daemon=True
-            )
+            supervisor = Supervisor()
+            keys = UbuntuKeys(inbox, record_key, supervisor)
+            keys_thread = threading.Thread(target=keys.run_forever, name="keys", daemon=True)
             keys_thread.start()
             wait_until_grabbed(inbox, record_key)
-            yield RunningKeys(keys, inbox)
+            yield RunningKeys(keys, inbox, supervisor, keys_thread)
     finally:
         xvfb.terminate()
         xvfb.wait()
@@ -260,30 +259,40 @@ def test_another_record_key_from_the_settings_is_grabbed_instead_in_any_case(rec
 )
 def test_a_record_key_no_key_types_is_rejected_naming_the_setting(running_keys: RunningKeys, record_key: str) -> None:
     with pytest.raises(InvalidSettingsError, match="record_key"):
-        UbuntuKeys(queue.Queue(), record_key)
+        UbuntuKeys(queue.Queue(), record_key, Supervisor())
 
 
-def test_an_unknown_record_key_stops_the_start_with_exit_code_2(running_keys: RunningKeys, tmp_path: Path) -> None:
-    settings_folder = tmp_path / ".config" / "voice-assistant"
-    settings_folder.mkdir(parents=True)
-    (settings_folder / "settings.toml").write_text('record_key = "ctrl+nosuchkey"\n')
-    environment = {"HOME": str(tmp_path), "DISPLAY": os.environ["DISPLAY"]}
+def test_a_record_key_another_program_holds_stops_the_start_naming_the_setting(running_keys: RunningKeys) -> None:
+    second_keys = UbuntuKeys(queue.Queue(), RECORD_KEY, Supervisor())
 
-    finished = subprocess.run(
-        [sys.executable, "-c", "from assistant.main import main; main()"],
-        env=environment,
-        capture_output=True,
-        text=True,
-        timeout=30,
-    )
+    with pytest.raises(CannotRunError, match=r"^record_key ctrl\+space is taken by another program$"):
+        second_keys.run_forever()
 
-    assert finished.returncode == 2
-    assert "record_key" in finished.stderr
+
+def test_released_keys_never_grab_the_record_key_again_even_after_typing() -> None:
+    with keys_running_on_xvfb(RECORD_KEY) as running:
+        window = RecordingWindow()
+        running.keys.release()
+        running.keys.type_text("a")
+        xdotool("key", "ctrl+space")
+        key_events = window.take_key_events_until_marker()
+        window.close()
+
+        assert presses(key_events) == ["a", "space"]
+        assert running.inbox.empty()
+
+
+def test_a_lost_display_connection_asks_for_a_normal_stop() -> None:
+    with keys_running_on_xvfb(RECORD_KEY) as running:
+        pass
+    running.keys_thread.join(timeout=SECONDS_TO_WAIT_FOR_X)
+
+    assert running.supervisor._stop_requests.get_nowait() == StopRequest(0, "display connection lost")
 
 
 def test_auto_repeat_presses_are_reported_once(running_keys: RunningKeys) -> None:
     inbox: queue.Queue[InboxMessage] = queue.Queue()
-    keys = UbuntuKeys(inbox, RECORD_KEY)
+    keys = UbuntuKeys(inbox, RECORD_KEY, Supervisor())
     space_keycode = display.Display().keysym_to_keycode(XK.XK_space)
 
     for time in [1000, 1500, 1530]:
@@ -297,7 +306,7 @@ def test_a_release_reaching_the_keys_thread_while_its_grab_is_stuck_ends_the_pre
     running_keys: RunningKeys, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     inbox: queue.Queue[InboxMessage] = queue.Queue()
-    keys = UbuntuKeys(inbox, RECORD_KEY)
+    keys = UbuntuKeys(inbox, RECORD_KEY, Supervisor())
     space_keycode = display.Display().keysym_to_keycode(XK.XK_space)
     # The auto-repeat press that comes with the first release, then nothing after the real release.
     pending_events = iter([built_key_event(event.KeyPress, space_keycode, 2000), None])

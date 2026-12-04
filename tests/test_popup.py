@@ -1,14 +1,19 @@
 """The pop-up's window on a private, invisible X server (Xvfb). Xvfb has no window
 manager, so the window positions read back are exactly the ones the pop-up asked for."""
 
+import os
 import queue
 from collections.abc import Iterator
+from typing import NoReturn
 
 import pytest
+from fakes import ProcessEndedError
 from x_server import needs_x_server, start_xvfb
 from Xlib import X, display
 
+from assistant.adapters.shared import popup
 from assistant.adapters.shared.popup import MonitorArea, Popup
+from assistant.adapters.shared.supervisor import Supervisor
 from assistant.core.events import (
     CutOff,
     OutgoingEvent,
@@ -41,7 +46,9 @@ class ShownPopup:
 
     def __init__(self, settings: Settings) -> None:
         self.events_queue: queue.Queue[OutgoingEvent] = queue.Queue()
-        self.popup = Popup(self.events_queue, settings, lambda: MONITOR)
+        self.supervisor = Supervisor()
+        self.popup = Popup(self.supervisor, lambda: MONITOR)
+        self.popup.listen(self.events_queue, settings.popup_position)
         self._display = display.Display()
 
     def show(self, *events: OutgoingEvent) -> None:
@@ -176,3 +183,36 @@ def test_line_of_an_earlier_recording_shows_under_the_moving_bars_until_the_stop
     shown_popup.show(RecordingStopped())
     assert shown_popup.shown_line() == "Stopped"
     assert not shown_popup.is_line_under_the_bars()
+
+
+@needs_x_server
+def test_an_exception_in_a_tkinter_callback_stops_with_exit_code_1(
+    shown_popup: ShownPopup, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def end_process(exit_code: int) -> NoReturn:
+        raise ProcessEndedError(exit_code)
+
+    def fail() -> None:
+        raise RuntimeError("callback failed")
+
+    monkeypatch.setattr(os, "_exit", end_process)
+    shown_popup.popup._root.after(0, fail)
+    shown_popup.popup._root.update()
+    shown_reasons: list[str] = []
+
+    with pytest.raises(ProcessEndedError) as ended:
+        shown_popup.supervisor.stop(shown_reasons.append)
+
+    assert ended.value.exit_code == 1
+    assert shown_reasons == ["RuntimeError: callback failed"]
+
+
+@needs_x_server
+def test_the_stop_reason_shows_in_the_popup(shown_popup: ShownPopup, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(popup, "REASON_MILLISECONDS", 1)
+
+    shown_popup.popup.show_reason("model not found, run setup")
+
+    assert shown_popup.shown_line() == "model not found, run setup"
+    _, map_state, _ = shown_popup.window_state()
+    assert map_state == X.IsViewable

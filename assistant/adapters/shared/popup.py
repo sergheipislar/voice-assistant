@@ -8,6 +8,7 @@ from collections import deque
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 
+from assistant.adapters.shared.supervisor import Supervisor
 from assistant.core.command_phrases import Language
 from assistant.core.events import (
     CopiedTypingFailed,
@@ -30,9 +31,10 @@ from assistant.core.events import (
     UndoRefused,
     Working,
 )
-from assistant.core.settings import Settings
+from assistant.core.settings import PopupPosition
 
 TICK_MILLISECONDS = 100
+REASON_MILLISECONDS = 3000
 TEXT_LIMIT = 200
 CUT_OFF_NOTE = "Cut off at the time limit."
 BAR_COUNT = 9
@@ -118,19 +120,18 @@ def bar_height(loudness: float) -> float:
 
 
 class Popup:
-    def __init__(
-        self,
-        events_queue: queue.Queue[OutgoingEvent],
-        settings: Settings,
-        monitor_under_pointer: Callable[[], MonitorArea],
-    ) -> None:
-        self._events_queue = events_queue
-        self._is_at_top = settings.popup_position == "top"
+    """Made first, before the settings are read, so that any failed start step can show its reason (AD-12)."""
+
+    def __init__(self, supervisor: Supervisor, monitor_under_pointer: Callable[[], MonitorArea]) -> None:
+        self._supervisor = supervisor
+        self._events_queue: queue.Queue[OutgoingEvent] = queue.Queue()
+        self._is_at_top = False
         self._monitor_under_pointer = monitor_under_pointer
         self._loudnesses: deque[float] = deque(maxlen=BAR_COUNT)
         self._is_cut_off = False
         self._is_recording = False
         self._root = tkinter.Tk()
+        self._root.report_callback_exception = lambda kind, error, trace: supervisor.request_stop_for(error)
         self._root.withdraw()
         # Never takes focus: AD-10.
         self._root.overrideredirect(True)
@@ -148,14 +149,23 @@ class Popup:
             wraplength=TEXT_WIDTH_LIMIT - 2 * TEXT_PADDING,
         )
 
+    def listen(self, events_queue: queue.Queue[OutgoingEvent], popup_position: PopupPosition) -> None:
+        self._events_queue = events_queue
+        self._is_at_top = popup_position == "top"
+
     def run_forever(self) -> None:
-        """Runs Tkinter until `close`. The tick lets Python run signal handlers between Tkinter waits: AD-10."""
+        """Runs Tkinter until the supervisor is asked to stop. The tick lets Python run signal handlers between
+        Tkinter waits: AD-10."""
         self._root.after(TICK_MILLISECONDS, self._tick)
         self._root.mainloop()
-        self._root.destroy()
 
-    def close(self) -> None:
-        self._root.quit()
+    def show_reason(self, reason: str) -> None:
+        """Shows why the program stops, for the last few seconds before it ends (AD-12)."""
+        self._is_recording = False
+        self._is_cut_off = False
+        self._show_line(cut_long_text(reason))
+        self._root.after(REASON_MILLISECONDS, self._root.quit)
+        self._root.mainloop()
 
     def show_waiting_events(self) -> None:
         """Show the events already on the queue, then return. Lets tests drive the pop-up without the main loop."""
@@ -164,7 +174,10 @@ class Popup:
         self._root.update_idletasks()
 
     def _tick(self) -> None:
-        # Booked first: Tkinter swallows an exception in a callback, and without the next tick Ctrl+C stops working.
+        if self._supervisor.is_stop_requested():
+            self._root.quit()
+            return
+        # Booked before the work: an exception in it must not end the ticks that check for a stop.
         self._root.after(TICK_MILLISECONDS, self._tick)
         self.show_waiting_events()
 

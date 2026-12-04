@@ -4,13 +4,38 @@ transcribed one at a time, in order (AD-8)."""
 import logging
 import queue
 from dataclasses import dataclass
+from pathlib import Path
 
+import huggingface_hub
 import numpy as np
 from faster_whisper import WhisperModel
+from faster_whisper.utils import download_model as find_downloaded_model
+from huggingface_hub.errors import LocalEntryNotFoundError
 
 from assistant.core.messages import InboxMessage, ModelLoaded, TextReady, TranscriptionFailed
 
 logger = logging.getLogger(__name__)
+
+MODEL_NAME = "large-v3"
+# The repository and files faster-whisper's own `download_model` fetches for `MODEL_NAME`.
+MODEL_REPOSITORY = "Systran/faster-whisper-large-v3"
+MODEL_FILES = ["config.json", "preprocessor_config.json", "model.bin", "tokenizer.json", "vocabulary.*"]
+
+
+def is_model_present(model_folder: Path) -> bool:
+    try:
+        snapshot_folder = find_downloaded_model(
+            MODEL_NAME, local_files_only=True, cache_dir=str(model_folder.expanduser())
+        )
+    except LocalEntryNotFoundError:
+        return False
+    # An interrupted download leaves the snapshot folder without the model itself.
+    return (Path(snapshot_folder) / "model.bin").exists()
+
+
+def download_model(model_folder: Path) -> None:
+    """Downloads the model with Hugging Face's progress bar, which faster-whisper's own download hides."""
+    huggingface_hub.snapshot_download(MODEL_REPOSITORY, cache_dir=model_folder.expanduser(), allow_patterns=MODEL_FILES)
 
 
 @dataclass(frozen=True)
@@ -21,9 +46,11 @@ class TranscriptionJob:
 
 
 class Whisper:
-    def __init__(self, inbox: queue.Queue[InboxMessage], model_name: str, compute_type: str, cpu_threads: int) -> None:
+    def __init__(
+        self, inbox: queue.Queue[InboxMessage], model_folder: Path, compute_type: str, cpu_threads: int
+    ) -> None:
         self._inbox = inbox
-        self._model_name = model_name
+        self._model_folder = model_folder.expanduser()
         self._compute_type = compute_type
         self._cpu_threads = cpu_threads
         self._jobs: queue.Queue[TranscriptionJob] = queue.Queue()
@@ -32,9 +59,13 @@ class Whisper:
         self._jobs.put(TranscriptionJob(recording_number, audio, language))
 
     def run_forever(self) -> None:
-        # Only from the Hugging Face cache: the normal program never downloads anything (AD-12).
+        # Only from the model folder: the normal program never downloads anything (AD-12).
         model = WhisperModel(
-            self._model_name, compute_type=self._compute_type, cpu_threads=self._cpu_threads, local_files_only=True
+            MODEL_NAME,
+            compute_type=self._compute_type,
+            cpu_threads=self._cpu_threads,
+            download_root=str(self._model_folder),
+            local_files_only=True,
         )
         self._inbox.put(ModelLoaded())
         while True:

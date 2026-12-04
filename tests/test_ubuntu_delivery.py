@@ -11,6 +11,7 @@ import pytest
 from x_server import SECONDS_TO_WAIT_FOR_X, needs_x_server, read_selection, run_until_the_x_server_ends, start_xvfb
 from Xlib import XK, X, Xatom, display
 
+from assistant.adapters.shared.supervisor import Supervisor
 from assistant.adapters.ubuntu.clipboard import UbuntuClipboard
 from assistant.adapters.ubuntu.delivery import UbuntuDelivery
 from assistant.adapters.ubuntu.keys import UbuntuKeys
@@ -88,7 +89,7 @@ def running() -> Iterator[RunningDelivery]:
         with pytest.MonkeyPatch.context() as monkeypatch:
             monkeypatch.setenv("DISPLAY", display_name)
             inbox: queue.Queue[InboxMessage] = queue.Queue()
-            keys = UbuntuKeys(inbox, "ctrl+space")
+            keys = UbuntuKeys(inbox, "ctrl+space", Supervisor())
             clipboard = UbuntuClipboard()
             delivery = UbuntuDelivery(inbox, keys, clipboard)
             clipboard_thread = threading.Thread(
