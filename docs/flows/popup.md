@@ -2,8 +2,13 @@
 
 How the pop-up (`assistant/adapters/shared/popup.py`) shows each step, and how it goes away. It runs on the main
 thread, the only one that calls Tkinter (AD-10), and reads the core's events from its own queue (AD-3). The core
-owns the fade timer (`PopupFade` in `assistant/core/popup_fade.py`, AD-7). Which monitor it shows on comes from
-`assistant/adapters/ubuntu/monitors.py`.
+owns the fade timer (`PopupFade` in `assistant/core/popup_fade.py`, AD-7). Which monitor it shows on, and the step
+that keeps the window from ever taking focus (`never_take_focus`, AD-10), come from the system's adapter:
+`assistant/adapters/ubuntu/monitors.py` or `assistant/adapters/windows/popup_window.py`. On Ubuntu the window is
+override-redirect, which the window manager never gives focus. On Windows it is borderless too, and its outer frame
+is marked `WS_EX_NOACTIVATE` and `WS_EX_TOOLWINDOW` (never activated, not in the taskbar); Tk makes that frame only
+when the window is first shown, so it is shown once at start, 1 pixel off every screen, and hidden again. The
+monitor under the pointer comes from `MonitorFromPoint`, which gives the nearest monitor for a pointer in a gap.
 
 ## Loudness: from the microphone to the bars
 

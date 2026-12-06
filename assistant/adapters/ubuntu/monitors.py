@@ -1,4 +1,7 @@
-"""Which monitor holds the mouse pointer, so the pop-up shows on the screen in use (CAP-4)."""
+"""Which monitor holds the mouse pointer, so the pop-up shows on the screen in use (CAP-4), and how the pop-up keeps
+focus away (AD-10)."""
+
+import tkinter
 
 from Xlib import display
 
@@ -27,3 +30,8 @@ def monitor_holding(x: int, y: int, monitors: list[MonitorArea]) -> MonitorArea:
             return monitor
     # Monitors of different sizes leave gaps in the screen; a pointer there gets the first monitor.
     return monitors[0]
+
+
+def never_take_focus(root: tkinter.Tk) -> None:
+    # The window manager leaves an override-redirect window alone, so it never gives it focus.
+    root.overrideredirect(True)

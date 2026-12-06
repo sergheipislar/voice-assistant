@@ -122,7 +122,13 @@ def bar_height(loudness: float) -> float:
 class Popup:
     """Made first, before the settings are read, so that any failed start step can show its reason (AD-12)."""
 
-    def __init__(self, supervisor: Supervisor, monitor_under_pointer: Callable[[], MonitorArea]) -> None:
+    def __init__(
+        self,
+        supervisor: Supervisor,
+        monitor_under_pointer: Callable[[], MonitorArea],
+        never_take_focus: Callable[[tkinter.Tk], None],
+    ) -> None:
+        """`never_take_focus` is the system's step that keeps the window from ever taking focus (AD-10)."""
         self._supervisor = supervisor
         self._events_queue: queue.Queue[OutgoingEvent] = queue.Queue()
         self._is_at_top = False
@@ -133,9 +139,8 @@ class Popup:
         self._root = tkinter.Tk()
         self._root.report_callback_exception = lambda kind, error, trace: supervisor.request_stop_for(error)
         self._root.withdraw()
-        # Never takes focus: AD-10.
-        self._root.overrideredirect(True)
         self._root.attributes("-topmost", True)
+        never_take_focus(self._root)
         self._root.configure(background=BACKGROUND)
         self._bars = tkinter.Canvas(
             self._root, width=RECORDING_WIDTH, height=RECORDING_HEIGHT, background=BACKGROUND, highlightthickness=0

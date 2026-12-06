@@ -5,7 +5,13 @@ How the program starts, how every stop ends the process, and what `voice-assista
 code that ends the process. Any thread, signal handler or exception hook only asks it to stop, with an exit code
 and a reason. The supervisor keeps the requests on a queue, and the first one wins.
 
-Exit codes: `0` for Ctrl+C, the terminate signal and a lost display connection; `2`, "don't restart", for a
+`main.py` picks the adapters by system when it is imported: the Windows ones (`assistant/adapters/windows/`) on
+Windows, the Ubuntu ones otherwise. What differs comes together in `wire_system_adapters`: the keys module, the
+delivery worker and their threads (Ubuntu also runs a clipboard thread). The settings file and the log folder are
+`~/.config/voice-assistant/settings.toml` and `~/.local/state/voice-assistant/` on Ubuntu,
+`%APPDATA%\voice-assistant\settings.toml` and `%LOCALAPPDATA%\voice-assistant\` on Windows.
+
+Exit codes: `0` for Ctrl+C, the terminate signal (Ubuntu) and a lost display connection; `2`, "don't restart", for a
 `CannotRunError` (invalid settings, an unknown recording key, a missing model, another copy running, a recording
 key another program holds); `1` for any other exception in any thread, Tkinter callbacks included.
 
@@ -19,15 +25,15 @@ sequenceDiagram
     participant Threads as Other threads
     participant Keys as Keys thread
     Main->>Supervisor: Supervisor(), install the thread exception hook
-    Main->>Main: Ctrl+C and the terminate signal ask for a stop with code 0
-    Main->>Popup: Popup(supervisor), with default settings
+    Main->>Main: Ctrl+C and, on Ubuntu, the terminate signal ask for a stop with code 0
+    Main->>Popup: Popup(supervisor), with default settings and the system's no-focus step
     Main->>Main: load_settings(), then logging
-    Main->>Main: hold_single_copy_lock() in $XDG_RUNTIME_DIR
+    Main->>Main: hold_single_copy_lock(): flock in $XDG_RUNTIME_DIR, or a named mutex on Windows
     Main->>Main: is_model_present(model_folder)
     Main->>Popup: listen(events, popup_position)
     Main->>Supervisor: release_keys_when_stopping(keys.release)
-    Main->>Threads: start clock, core, delivery, clipboard, microphone, Whisper (model loading), beeps
-    Main->>Keys: start, last: grab the recording key
+    Main->>Threads: start clock, core, delivery, clipboard (Ubuntu), microphone, Whisper (model loading), beeps
+    Main->>Keys: start, last: grab the recording key, or install the keyboard hook on Windows
     Main->>Popup: run_forever()
 ```
 
@@ -47,7 +53,7 @@ sequenceDiagram
     Popup->>Supervisor: is_stop_requested(), every 100 ms tick
     Popup->>Popup: quit the main loop
     Popup->>Supervisor: stop(show_reason)
-    Supervisor->>Keys: release(): ungrab, never grab again
+    Supervisor->>Keys: release(): ungrab or unhook, never again
     Supervisor->>Supervisor: log the reason and any traceback, print them to standard error
     alt exit code 1 or 2
         Supervisor->>Popup: show_reason(reason), for 3 s
@@ -61,6 +67,8 @@ display connection closes, the keys thread asks for a stop with code 0; Tkinter 
 code 1, which is harmless since the session is ending.
 
 ## Setup
+
+Setup is made for Ubuntu: on Windows it has no start at login yet.
 
 ```mermaid
 sequenceDiagram

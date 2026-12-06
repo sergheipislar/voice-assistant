@@ -1,3 +1,4 @@
+import sys
 from collections.abc import Callable
 from pathlib import Path
 
@@ -7,6 +8,8 @@ from assistant.adapters.shared.settings_file import InvalidSettingsError, load_s
 from assistant.core.command_phrases import ENGLISH
 from assistant.core.settings import Settings
 
+# What the system says when the settings file is a folder.
+DIRECTORY_ERROR = "Permission denied" if sys.platform == "win32" else "Is a directory"
 FULL_ROMANIAN_TABLE = """
 [commands.ro]
 names = ["asistent", "asistentule"]
@@ -36,7 +39,7 @@ def test_missing_settings_file_gives_all_defaults(tmp_path: Path) -> None:
 
 def test_setting_in_the_file_overrides_its_default(tmp_path: Path) -> None:
     settings_path = tmp_path / "settings.toml"
-    settings_path.write_text('log_level = "DEBUG"\n')
+    settings_path.write_text('log_level = "DEBUG"\n', encoding="utf-8")
 
     settings = load_settings(settings_path)
 
@@ -45,7 +48,7 @@ def test_setting_in_the_file_overrides_its_default(tmp_path: Path) -> None:
 
 def test_pop_up_settings_are_read_from_the_file(tmp_path: Path) -> None:
     settings_path = tmp_path / "settings.toml"
-    settings_path.write_text('popup_seconds = 2\npopup_position = "top"\n')
+    settings_path.write_text('popup_seconds = 2\npopup_position = "top"\n', encoding="utf-8")
 
     settings = load_settings(settings_path)
 
@@ -55,7 +58,7 @@ def test_pop_up_settings_are_read_from_the_file(tmp_path: Path) -> None:
 
 def test_record_key_is_read_in_any_case(tmp_path: Path) -> None:
     settings_path = tmp_path / "settings.toml"
-    settings_path.write_text('record_key = "CTRL+Alt+r"\n')
+    settings_path.write_text('record_key = "CTRL+Alt+r"\n', encoding="utf-8")
 
     settings = load_settings(settings_path)
 
@@ -64,7 +67,7 @@ def test_record_key_is_read_in_any_case(tmp_path: Path) -> None:
 
 def test_language_table_in_the_file_replaces_that_languages_defaults(tmp_path: Path) -> None:
     settings_path = tmp_path / "settings.toml"
-    settings_path.write_text(FULL_ROMANIAN_TABLE)
+    settings_path.write_text(FULL_ROMANIAN_TABLE, encoding="utf-8")
 
     settings = load_settings(settings_path)
 
@@ -97,7 +100,7 @@ def test_invalid_settings_file_is_rejected_naming_the_problem(
     tmp_path: Path, settings_text: str, named_in_error: str
 ) -> None:
     settings_path = tmp_path / "settings.toml"
-    settings_path.write_text(settings_text)
+    settings_path.write_text(settings_text, encoding="utf-8")
 
     with pytest.raises(InvalidSettingsError, match=named_in_error):
         load_settings(settings_path)
@@ -106,7 +109,7 @@ def test_invalid_settings_file_is_rejected_naming_the_problem(
 @pytest.mark.parametrize(
     ("make_unreadable", "named_in_error"),
     [
-        pytest.param(lambda path: path.mkdir(), "Is a directory", id="path is a directory"),
+        pytest.param(lambda path: path.mkdir(), DIRECTORY_ERROR, id="path is a directory"),
         pytest.param(lambda path: path.write_bytes(b'log_level = "\xff"\n'), "utf-8", id="invalid utf-8"),
     ],
 )

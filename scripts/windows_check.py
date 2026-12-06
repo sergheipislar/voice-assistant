@@ -80,11 +80,18 @@ def check_tkinter_window(report: list[str]) -> None:
     report.append("tkinter window: pass")
 
 
+def settings_path() -> Path:
+    """The settings file `main.py` reads, built here so the check doesn't load every adapter."""
+    if sys.platform == "win32":
+        return Path(os.environ["APPDATA"]) / "voice-assistant" / "settings.toml"
+    return Path.home() / ".config" / "voice-assistant" / "settings.toml"
+
+
 def check_model(report: list[str]) -> None:
     from assistant.adapters.shared.settings_file import load_settings
     from assistant.adapters.shared.whisper import MODEL_NAME, download_model, is_model_present
 
-    model_folder = load_settings().model_folder
+    model_folder = load_settings(settings_path()).model_folder
     if is_model_present(model_folder):
         report.append(f"model {MODEL_NAME}: pass, already downloaded")
         return
@@ -99,7 +106,7 @@ def check_timing(report: list[str]) -> None:
     from assistant.adapters.shared.settings_file import load_settings
     from assistant.adapters.shared.whisper import MODEL_NAME
 
-    model_folder = load_settings().model_folder.expanduser()
+    model_folder = load_settings(settings_path()).model_folder.expanduser()
     started = time.perf_counter()
     model = WhisperModel(
         MODEL_NAME,

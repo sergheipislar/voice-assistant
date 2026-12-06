@@ -2,9 +2,13 @@
 
 import fcntl
 import os
+import sys
 from pathlib import Path
 
 from assistant.adapters.shared.settings_file import CannotRunError
+
+# mypy checks the rest of this module only on Linux: Windows has no `flock`.
+assert sys.platform == "linux"
 
 
 def hold_single_copy_lock() -> None:

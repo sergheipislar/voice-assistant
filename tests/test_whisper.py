@@ -80,7 +80,7 @@ def test_loads_the_model_once_then_hears_the_given_language_and_trims_the_text(
     assert inbox.get(timeout=SECONDS_TO_WAIT) == ModelLoaded()
     assert inbox.get(timeout=SECONDS_TO_WAIT) == TextReady(1, "Bună ziua.")
     [model] = built_models
-    assert model.options == ModelOptions("large-v3", "int8", 8, "/models", local_files_only=True)
+    assert model.options == ModelOptions("large-v3", "int8", 8, str(Path("/models")), local_files_only=True)
     assert model.languages_heard == ["ro"]
 
 

@@ -5,12 +5,12 @@ import functools
 import queue
 import subprocess
 from collections.abc import Callable
-from dataclasses import dataclass
 
 # Two threads share the window connection: the core reads the window at stop, the worker before acting.
 import Xlib.threaded  # noqa: F401
 from Xlib import Xatom, display
 
+from assistant.adapters.shared.delivery_jobs import CopyJob, DeliverJob, DeliveryJob, EnterJob, EraseJob
 from assistant.adapters.ubuntu.clipboard import UbuntuClipboard
 from assistant.adapters.ubuntu.keys import UbuntuKeys
 from assistant.core.messages import (
@@ -21,34 +21,6 @@ from assistant.core.messages import (
     InboxMessage,
     WindowChanged,
 )
-
-
-@dataclass(frozen=True)
-class DeliverJob:
-    job_number: int
-    window: object
-    text: str
-
-
-@dataclass(frozen=True)
-class EraseJob:
-    job_number: int
-    window: object
-    character_count: int
-
-
-@dataclass(frozen=True)
-class EnterJob:
-    job_number: int
-    window: object
-
-
-@dataclass(frozen=True)
-class CopyJob:
-    text: str
-
-
-type DeliveryJob = DeliverJob | EraseJob | EnterJob | CopyJob
 
 
 def read_focused_window_id(connection: display.Display) -> int | None:

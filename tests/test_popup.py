@@ -14,6 +14,7 @@ from Xlib import X, display
 from assistant.adapters.shared import popup
 from assistant.adapters.shared.popup import MonitorArea, Popup
 from assistant.adapters.shared.supervisor import Supervisor
+from assistant.adapters.ubuntu.monitors import never_take_focus
 from assistant.core.events import (
     CutOff,
     OutgoingEvent,
@@ -47,7 +48,7 @@ class ShownPopup:
     def __init__(self, settings: Settings) -> None:
         self.events_queue: queue.Queue[OutgoingEvent] = queue.Queue()
         self.supervisor = Supervisor()
-        self.popup = Popup(self.supervisor, lambda: MONITOR)
+        self.popup = Popup(self.supervisor, lambda: MONITOR, never_take_focus)
         self.popup.listen(self.events_queue, settings.popup_position)
         self._display = display.Display()
 

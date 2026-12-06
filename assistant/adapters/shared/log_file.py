@@ -4,11 +4,10 @@ import logging
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
 
-LOG_FOLDER = Path.home() / ".local" / "state" / "voice-assistant"
 LOG_FORMAT = "%(asctime)s %(levelname)s [%(threadName)s] %(name)s: %(message)s"
 
 
-def set_up_logging(log_level: str, log_folder: Path = LOG_FOLDER) -> None:
+def set_up_logging(log_level: str, log_folder: Path) -> None:
     log_folder.mkdir(parents=True, exist_ok=True)
     log_handler = RotatingFileHandler(
         log_folder / "voice-assistant.log", maxBytes=1_000_000, backupCount=3, encoding="utf-8"

@@ -9,18 +9,27 @@ from assistant.core.messages import InboxMessage
 from assistant.core.ports import Ports
 from assistant.core.settings import Settings
 
-# python-xlib is installed only on Linux.
-collect_ignore = (
-    []
-    if sys.platform == "linux"
-    else [
+collect_ignore: list[str] = []
+# python-xlib and fcntl are on Linux only, and the start tests drive Ubuntu's adapters.
+if sys.platform != "linux":
+    collect_ignore += [
         "test_ubuntu_keys.py",
         "test_ubuntu_delivery.py",
         "test_ubuntu_clipboard.py",
         "test_ubuntu_monitors.py",
         "test_popup.py",
+        "test_main.py",
+        "test_autostart.py",
     ]
-)
+if sys.platform != "win32":
+    collect_ignore += [
+        "test_windows_keys.py",
+        "test_windows_delivery.py",
+        "test_windows_clipboard.py",
+        "test_windows_popup.py",
+        "test_windows_single_copy.py",
+        "test_windows_main.py",
+    ]
 
 
 @pytest.fixture
