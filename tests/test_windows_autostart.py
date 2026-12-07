@@ -11,6 +11,7 @@ import pytest
 # mypy checks the rest of this file only with `--platform win32`; pytest collects it only on Windows (conftest).
 assert sys.platform == "win32"
 
+from assistant.adapters.windows import restart_wrapper
 from assistant.adapters.windows.autostart import install_autostart, remove_autostart, write_shortcut
 
 PROGRAM = Path(sys.prefix) / "Scripts" / "voice-assistant.exe"
@@ -41,7 +42,7 @@ def started_files(monkeypatch: pytest.MonkeyPatch) -> list[Path]:
     return started
 
 
-def test_the_shortcut_runs_the_restart_wrapper_with_pythonw(tmp_path: Path) -> None:
+def test_the_shortcut_runs_the_restart_wrapper_with_the_installed_pythons_pythonw(tmp_path: Path) -> None:
     shortcut_path = tmp_path / "Startup" / "voice-assistant.lnk"
     shortcut_path.parent.mkdir()
     output_file = tmp_path / "local data" / "voice-assistant" / "output.log"
@@ -49,8 +50,8 @@ def test_the_shortcut_runs_the_restart_wrapper_with_pythonw(tmp_path: Path) -> N
     write_shortcut(shortcut_path, PROGRAM, output_file)
 
     assert read_shortcut(shortcut_path) == [
-        str(PROGRAM.parent / "pythonw.exe"),
-        f'-m assistant.adapters.windows.restart_wrapper "{PROGRAM}" "{output_file}"',
+        str(Path(sys.base_prefix) / "pythonw.exe"),
+        f'"{restart_wrapper.__file__}" "{PROGRAM}" "{output_file}"',
     ]
 
 

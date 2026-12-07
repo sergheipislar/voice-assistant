@@ -14,6 +14,8 @@ import pytest
 # mypy checks the rest of this file only with `--platform win32`; pytest collects it only on Windows (conftest).
 assert sys.platform == "win32"
 
+from assistant.adapters.windows import restart_wrapper
+
 # Writes its process id to the runs file, then ends with the exit code of its run, or waits for a minute.
 FAKE_PROGRAM = """
 import os
@@ -55,7 +57,9 @@ def write_fake_program(folder: Path, exit_codes: str) -> Path:
 
 
 def wrapper_command(program_path: Path, output_file: Path) -> list[str]:
-    return [sys.executable, "-m", "assistant.adapters.windows.restart_wrapper", str(program_path), str(output_file)]
+    """Run as the shortcut runs it: the file itself, with the installed Python outside the project's environment."""
+    installed_python = Path(sys.base_prefix) / "python.exe"
+    return [str(installed_python), restart_wrapper.__file__, str(program_path), str(output_file)]
 
 
 def output_without_times(output_file: Path) -> list[str]:

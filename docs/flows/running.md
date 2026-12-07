@@ -117,14 +117,17 @@ except after exit code 2 and after 3 starts in a minute.
 ### Windows: a Startup-folder shortcut and the restart wrapper
 
 `assistant/adapters/windows/autostart.py` writes `voice-assistant.lnk` in
-`%APPDATA%\Microsoft\Windows\Start Menu\Programs\Startup` through PowerShell's `WScript.Shell`. It runs
-`Scripts\pythonw.exe` of the environment that ran setup (Python without a console window) with the arguments
+`%APPDATA%\Microsoft\Windows\Start Menu\Programs\Startup` through PowerShell's `WScript.Shell`. It runs the
+`pythonw.exe` (Python without a console window) of the Python uv installed (`sys.base_prefix`), with the arguments
 
 ```text
--m assistant.adapters.windows.restart_wrapper "<Scripts\voice-assistant.exe>" "<%LOCALAPPDATA%\voice-assistant\output.log>"
+"<assistant\adapters\windows\restart_wrapper.py>" "<Scripts\voice-assistant.exe>" "<%LOCALAPPDATA%\voice-assistant\output.log>"
 ```
 
-`main.py` passes both paths, so the wrapper knows no folders. A shortcut already there means "already set up", and
+Not the `pythonw.exe` in the project's `.venv`: uv makes it a copy of the `.venv`'s `python.exe`, which starts the
+console `python.exe` and opens a console window. The installed Python doesn't see the project's environment, so the
+wrapper is run as a file and uses only the standard library. `main.py` passes the last two paths, so the wrapper
+knows no folders. A shortcut already there means "already set up", and
 nothing is started; a new one is started at once with `os.startfile`. `--remove-autostart` deletes only the
 shortcut and leaves a running program alone.
 
