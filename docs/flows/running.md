@@ -11,9 +11,10 @@ delivery worker and their threads (Ubuntu also runs a clipboard thread). The set
 `~/.config/voice-assistant/settings.toml` and `~/.local/state/voice-assistant/` on Ubuntu,
 `%APPDATA%\voice-assistant\settings.toml` and `%LOCALAPPDATA%\voice-assistant\` on Windows.
 
-Exit codes: `0` for Ctrl+C, the terminate signal (Ubuntu) and a lost display connection; `2`, "don't restart", for a
-`CannotRunError` (invalid settings, an unknown recording key, a missing model, another copy running, a recording
-key another program holds); `1` for any other exception in any thread, Tkinter callbacks included.
+Exit codes: `0` for Ctrl+C, the terminate signal (Ubuntu), a lost display connection and logoff (Windows); `2`,
+"don't restart", for a `CannotRunError` (invalid settings, an unknown recording key, a missing model, another copy
+running, a recording key another program holds); `1` for any other exception in any thread, Tkinter callbacks
+included.
 
 ## Start
 
@@ -68,20 +69,39 @@ code 1, which is harmless since the session is ending.
 
 ## Setup
 
-Setup is made for Ubuntu: on Windows it has no start at login yet.
+Setup reads the settings for `model_folder`, gets the model, then writes the system's start-at-login entry. Each part
+it finds already done is skipped. `--no-autostart` leaves out the entry.
 
 ```mermaid
 sequenceDiagram
     participant User
     participant Setup as voice-assistant setup
     participant Hub as Hugging Face
-    participant Systemd as systemctl --user
+    participant Entry as Start-at-login entry
     User->>Setup: voice-assistant setup
     Setup->>Setup: load_settings(), for model_folder
     alt model not in model_folder
         Setup->>Hub: snapshot_download(), with a progress bar
+        alt the download fails
+            Setup->>User: the reason, and where to copy the model by hand
+            Setup->>Setup: exit code 1, no entry written
+        end
     end
-    alt not --no-autostart, and the service is not already written, enabled and running
+    alt not --no-autostart
+        Setup->>Entry: install_autostart(), Ubuntu or Windows below
+    end
+```
+
+A failed download (the work network refuses Hugging Face, story 9) prints the reason and says to copy the folder
+`models--Systran--faster-whisper-large-v3` by hand into `model_folder`; setup run again then finds it.
+
+### Ubuntu: a systemd user service
+
+```mermaid
+sequenceDiagram
+    participant Setup as voice-assistant setup
+    participant Systemd as systemctl --user
+    alt the service is not already written, enabled and running
         Setup->>Setup: write ~/.config/systemd/user/voice-assistant.service, if it differs
         Setup->>Systemd: daemon-reload
         Setup->>Systemd: enable voice-assistant.service
@@ -93,3 +113,39 @@ sequenceDiagram
 and runs `daemon-reload`. The service runs `bin/voice-assistant` of the Python environment that ran setup
 (`sys.prefix`, normally the project's `.venv`), within the graphical session, and restarts it 3 s after a crash,
 except after exit code 2 and after 3 starts in a minute.
+
+### Windows: a Startup-folder shortcut and the restart wrapper
+
+`assistant/adapters/windows/autostart.py` writes `voice-assistant.lnk` in
+`%APPDATA%\Microsoft\Windows\Start Menu\Programs\Startup` through PowerShell's `WScript.Shell`. It runs
+`Scripts\pythonw.exe` of the environment that ran setup (Python without a console window) with the arguments
+
+```text
+-m assistant.adapters.windows.restart_wrapper "<Scripts\voice-assistant.exe>" "<%LOCALAPPDATA%\voice-assistant\output.log>"
+```
+
+`main.py` passes both paths, so the wrapper knows no folders. A shortcut already there means "already set up", and
+nothing is started; a new one is started at once with `os.startfile`. `--remove-autostart` deletes only the
+shortcut and leaves a running program alone.
+
+```mermaid
+sequenceDiagram
+    participant Login as Windows login (Startup folder)
+    participant Wrapper as Restart wrapper (pythonw.exe)
+    participant Job as Job object
+    participant Program as voice-assistant.exe
+    Login->>Wrapper: run the shortcut
+    Wrapper->>Job: end_children_with_this_process(): a new job that ends all its processes when it closes
+    loop until exit code 0 or 2, or the 3rd crash within 60 s
+        Wrapper->>Program: run, with no console window, output appended to output.log
+        Program-->>Wrapper: exit code
+        Wrapper->>Wrapper: is_restart_wanted(exit code, earlier crash times, now)
+        Wrapper->>Wrapper: a line in output.log for a restart, or for giving up
+    end
+```
+
+The program starts again at once after a crash, with no delay. After the third crash within 60 s the wrapper ends;
+the pop-up of that last crash is what shows. The programs the wrapper starts join its job by themselves, so ending
+the wrapper (Task Manager) ends the program too, and ending only the program's `python.exe` is a crash the wrapper
+restarts. At logoff Tk receives `WM_SAVE_YOURSELF`, and the pop-up asks the supervisor to stop with code 0
+("logging off"), which the wrapper doesn't restart.

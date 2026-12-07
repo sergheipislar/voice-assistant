@@ -19,6 +19,8 @@ logger = logging.getLogger(__name__)
 MODEL_NAME = "large-v3"
 # The repository and files faster-whisper's own `download_model` fetches for `MODEL_NAME`.
 MODEL_REPOSITORY = "Systran/faster-whisper-large-v3"
+# The folder Hugging Face keeps `MODEL_REPOSITORY` in, inside the model folder.
+MODEL_CACHE_FOLDER_NAME = "models--" + MODEL_REPOSITORY.replace("/", "--")
 MODEL_FILES = ["config.json", "preprocessor_config.json", "model.bin", "tokenizer.json", "vocabulary.*"]
 
 

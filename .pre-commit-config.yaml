@@ -26,6 +26,7 @@ repos:
           uv run mypy --platform win32 assistant scripts tests/windows_desktop.py tests/test_windows_record_key.py
           tests/test_windows_keys.py tests/test_windows_delivery.py tests/test_windows_clipboard.py
           tests/test_windows_popup.py tests/test_windows_single_copy.py tests/test_windows_main.py
+          tests/test_windows_autostart.py tests/test_windows_restart_wrapper.py
         language: system
         pass_filenames: false
         types_or: [python, toml]

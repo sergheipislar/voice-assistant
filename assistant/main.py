@@ -20,19 +20,26 @@ from assistant.adapters.shared.microphone import Microphone
 from assistant.adapters.shared.popup import Popup
 from assistant.adapters.shared.settings_file import CannotRunError, InvalidSettingsError, load_settings
 from assistant.adapters.shared.supervisor import Supervisor
-from assistant.adapters.shared.whisper import MODEL_NAME, Whisper, download_model, is_model_present
-from assistant.adapters.ubuntu.autostart import install_autostart, remove_autostart
+from assistant.adapters.shared.whisper import (
+    MODEL_CACHE_FOLDER_NAME,
+    MODEL_NAME,
+    Whisper,
+    download_model,
+    is_model_present,
+)
 from assistant.core.loop import CoreLoop
 from assistant.core.messages import InboxMessage
 from assistant.core.ports import DeliveryPort, Ports
 from assistant.core.settings import Settings
 
 if sys.platform == "win32":
+    from assistant.adapters.windows.autostart import install_autostart, remove_autostart
     from assistant.adapters.windows.delivery import WindowsDelivery
     from assistant.adapters.windows.keys import WindowsKeys
     from assistant.adapters.windows.popup_window import monitor_under_pointer, never_take_focus
     from assistant.adapters.windows.single_copy import hold_single_copy_lock
 else:
+    from assistant.adapters.ubuntu.autostart import install_autostart, remove_autostart
     from assistant.adapters.ubuntu.clipboard import UbuntuClipboard
     from assistant.adapters.ubuntu.delivery import UbuntuDelivery
     from assistant.adapters.ubuntu.keys import UbuntuKeys
@@ -84,13 +91,32 @@ def set_up(is_autostart_wanted: bool) -> None:
         print(error, file=sys.stderr)
         sys.exit(2)
     if is_model_present(settings.model_folder):
-        print(f"The model {MODEL_NAME} is already downloaded in {settings.model_folder}")
+        print(f"The model {MODEL_NAME} is already downloaded in {settings.model_folder.expanduser()}")
     else:
-        print(f"Downloading the model {MODEL_NAME} into {settings.model_folder}")
-        download_model(settings.model_folder)
-    if is_autostart_wanted:
-        # The program of the environment running setup, so the service runs this project's copy.
+        download_or_explain(settings.model_folder)
+    if not is_autostart_wanted:
+        return
+    # The program of the environment running setup, so the login entry runs this project's copy.
+    if sys.platform == "win32":
+        install_autostart(Path(sys.prefix) / "Scripts" / "voice-assistant.exe", LOG_FOLDER / "output.log")
+    else:
         install_autostart(Path(sys.prefix) / "bin" / "voice-assistant")
+
+
+def download_or_explain(model_folder: Path) -> None:
+    """Ends setup with exit code 1 when the download fails, saying where to copy the model by hand instead."""
+    print(f"Downloading the model {MODEL_NAME} into {model_folder.expanduser()}")
+    try:
+        download_model(model_folder)
+    except Exception as error:
+        # Whatever the network or the disk refused: setup only reports it.
+        print(f"The download failed: {error}", file=sys.stderr)
+        copy_folder = model_folder.expanduser()
+        print(
+            f"Copy the folder {MODEL_CACHE_FOLDER_NAME} by hand into {copy_folder}, then run setup again.",
+            file=sys.stderr,
+        )
+        sys.exit(1)
 
 
 def run() -> NoReturn:

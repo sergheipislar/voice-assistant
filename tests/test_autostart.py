@@ -122,7 +122,7 @@ def test_setup_run_again_says_both_parts_are_done_and_downloads_nothing(tmp_path
     second_run = subprocess.run(RUN_SETUP, env=environment, capture_output=True, text=True, check=True, timeout=30)
 
     assert second_run.stdout.splitlines() == [
-        f"The model large-v3 is already downloaded in {Path('~/.cache/huggingface/hub')}",
+        f"The model large-v3 is already downloaded in {tmp_path / '.cache' / 'huggingface' / 'hub'}",
         f"Start at login is already set up: {tmp_path / '.config' / 'systemd' / 'user' / 'voice-assistant.service'}",
     ]
     assert "--user restart voice-assistant.service" in systemctl_calls.read_text().splitlines()

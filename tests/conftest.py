@@ -29,6 +29,8 @@ if sys.platform != "win32":
         "test_windows_popup.py",
         "test_windows_single_copy.py",
         "test_windows_main.py",
+        "test_windows_autostart.py",
+        "test_windows_restart_wrapper.py",
     ]
 
 
