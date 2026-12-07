@@ -217,20 +217,3 @@ def test_the_stop_reason_shows_in_the_popup(shown_popup: ShownPopup, monkeypatch
     assert shown_popup.shown_line() == "model not found, run setup"
     _, map_state, _ = shown_popup.window_state()
     assert map_state == X.IsViewable
-
-
-@needs_x_server
-def test_logging_off_stops_with_exit_code_0(shown_popup: ShownPopup, monkeypatch: pytest.MonkeyPatch) -> None:
-    def end_process(exit_code: int) -> NoReturn:
-        raise ProcessEndedError(exit_code)
-
-    monkeypatch.setattr(os, "_exit", end_process)
-    root = shown_popup.popup._root
-    root.tk.call(root.protocol("WM_SAVE_YOURSELF"))
-    shown_reasons: list[str] = []
-
-    with pytest.raises(ProcessEndedError) as ended:
-        shown_popup.supervisor.stop(shown_reasons.append)
-
-    assert ended.value.exit_code == 0
-    assert shown_reasons == []

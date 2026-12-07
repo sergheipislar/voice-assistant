@@ -11,7 +11,7 @@ delivery worker and their threads (Ubuntu also runs a clipboard thread). The set
 `~/.config/voice-assistant/settings.toml` and `~/.local/state/voice-assistant/` on Ubuntu,
 `%APPDATA%\voice-assistant\settings.toml` and `%LOCALAPPDATA%\voice-assistant\` on Windows.
 
-Exit codes: `0` for Ctrl+C, the terminate signal (Ubuntu), a lost display connection and logoff (Windows); `2`,
+Exit codes: `0` for Ctrl+C, the terminate signal (Ubuntu) and a lost display connection; `2`,
 "don't restart", for a `CannotRunError` (invalid settings, an unknown recording key, a missing model, another copy
 running, a recording key another program holds); `1` for any other exception in any thread, Tkinter callbacks
 included.
@@ -150,5 +150,5 @@ sequenceDiagram
 The program starts again at once after a crash, with no delay. After the third crash within 60 s the wrapper ends;
 the pop-up of that last crash is what shows. The programs the wrapper starts join its job by themselves, so ending
 the wrapper (Task Manager) ends the program too, and ending only the program's `python.exe` is a crash the wrapper
-restarts. At logoff Tk receives `WM_SAVE_YOURSELF`, and the pop-up asks the supervisor to stop with code 0
-("logging off"), which the wrapper doesn't restart.
+restarts. At logoff Windows ends the wrapper and the program without asking them, and the supervisor never runs:
+the keyboard hook ends with the process, and the next login starts both again.

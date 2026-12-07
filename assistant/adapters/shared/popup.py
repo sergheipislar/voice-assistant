@@ -138,8 +138,6 @@ class Popup:
         self._is_recording = False
         self._root = tkinter.Tk()
         self._root.report_callback_exception = lambda kind, error, trace: supervisor.request_stop_for(error)
-        # Windows' logoff reaches Tk as this protocol (AD-12).
-        self._root.protocol("WM_SAVE_YOURSELF", lambda: supervisor.request_stop(0, "logging off"))
         self._root.withdraw()
         self._root.attributes("-topmost", True)
         never_take_focus(self._root)
