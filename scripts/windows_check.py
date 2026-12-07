@@ -23,7 +23,7 @@ SENTENCES = {
     "en": "Today I wrote a short message and sent it to my colleagues before lunch.",
     "ro": "Astăzi am scris un mesaj scurt și l-am trimis colegilor mei înainte de prânz.",
 }
-# The spine's Stack: large-v3, int8, 8 processor threads.
+# The spine's Stack: int8, 8 processor threads; the model is the `whisper_model` setting.
 COMPUTE_TYPE = "int8"
 CPU_THREADS = 8
 
@@ -89,33 +89,34 @@ def settings_path() -> Path:
 
 def check_model(report: list[str]) -> None:
     from assistant.adapters.shared.settings_file import load_settings
-    from assistant.adapters.shared.whisper import MODEL_NAME, download_model, is_model_present
+    from assistant.adapters.shared.whisper import download_model, is_model_present
 
-    model_folder = load_settings(settings_path()).model_folder
-    if is_model_present(model_folder):
-        report.append(f"model {MODEL_NAME}: pass, already downloaded")
+    settings = load_settings(settings_path())
+    if is_model_present(settings.model_folder, settings.whisper_model):
+        report.append(f"model {settings.whisper_model}: pass, already downloaded")
         return
     started = time.perf_counter()
-    download_model(model_folder)
-    report.append(f"model {MODEL_NAME}: pass, downloaded in {time.perf_counter() - started:.0f} s")
+    download_model(settings.model_folder, settings.whisper_model)
+    report.append(f"model {settings.whisper_model}: pass, downloaded in {time.perf_counter() - started:.0f} s")
 
 
 def check_timing(report: list[str]) -> None:
     from faster_whisper import WhisperModel
 
     from assistant.adapters.shared.settings_file import load_settings
-    from assistant.adapters.shared.whisper import MODEL_NAME
 
-    model_folder = load_settings(settings_path()).model_folder.expanduser()
+    settings = load_settings(settings_path())
+    model_folder = settings.model_folder.expanduser()
     started = time.perf_counter()
     model = WhisperModel(
-        MODEL_NAME,
+        settings.whisper_model,
         compute_type=COMPUTE_TYPE,
         cpu_threads=CPU_THREADS,
         download_root=str(model_folder),
         local_files_only=True,
     )
-    report.append(f"model load: {time.perf_counter() - started:.1f} s ({COMPUTE_TYPE}, {CPU_THREADS} threads)")
+    load_seconds = time.perf_counter() - started
+    report.append(f"model load: {load_seconds:.1f} s ({settings.whisper_model}, {COMPUTE_TYPE}, {CPU_THREADS} threads)")
     report.append(describe_microphone())
     for language, sentence in SENTENCES.items():
         report += time_one_sentence(model, language, sentence)

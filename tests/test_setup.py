@@ -6,18 +6,30 @@ from pathlib import Path
 import pytest
 
 from assistant import main
+from assistant.core.settings import WhisperModelName
 
 
+@pytest.mark.parametrize(
+    ("model_name", "model_cache_folder"),
+    [
+        pytest.param("large-v3", "models--Systran--faster-whisper-large-v3", id="large-v3"),
+        pytest.param("large-v3-turbo", "models--mobiuslabsgmbh--faster-whisper-large-v3-turbo", id="large-v3-turbo"),
+    ],
+)
 def test_a_failed_download_says_where_to_copy_the_model_and_sets_up_nothing_more(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    model_name: WhisperModelName,
+    model_cache_folder: str,
 ) -> None:
     model_folder = tmp_path / "models"
     settings_path = tmp_path / "settings.toml"
     # A TOML literal string, so the backslashes of a Windows path stay as they are.
-    settings_path.write_text(f"model_folder = '{model_folder}'\n")
+    settings_path.write_text(f"model_folder = '{model_folder}'\nwhisper_model = \"{model_name}\"\n")
     autostart_calls: list[tuple[object, ...]] = []
 
-    def refuse_download(model_folder: Path) -> None:
+    def refuse_download(model_folder: Path, model_name: WhisperModelName) -> None:
         raise OSError("[SSL: SSLV3_ALERT_HANDSHAKE_FAILURE]")
 
     monkeypatch.setattr(main, "SETTINGS_PATH", settings_path)
@@ -30,7 +42,7 @@ def test_a_failed_download_says_where_to_copy_the_model_and_sets_up_nothing_more
     assert ended.value.code == 1
     assert capsys.readouterr().err.splitlines() == [
         "The download failed: [SSL: SSLV3_ALERT_HANDSHAKE_FAILURE]",
-        f"Copy the folder models--Systran--faster-whisper-large-v3 by hand into {model_folder}, then run setup again.",
+        f"Copy the folder {model_cache_folder} by hand into {model_folder}, then run setup again.",
     ]
     assert autostart_calls == []
 
@@ -40,7 +52,7 @@ def autostart_calls(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> list[tup
     """The arguments of each `install_autostart` call, which only records here, with the model present."""
     calls: list[tuple[object, ...]] = []
     monkeypatch.setattr(main, "SETTINGS_PATH", tmp_path / "settings.toml")
-    monkeypatch.setattr(main, "is_model_present", lambda model_folder: True)
+    monkeypatch.setattr(main, "is_model_present", lambda model_folder, model_name: True)
     monkeypatch.setattr(main, "install_autostart", lambda *arguments: calls.append(arguments))
     return calls
 

@@ -48,7 +48,7 @@ sequenceDiagram
     participant Whisper as Whisper thread
     participant Model as faster-whisper model
     Note over Whisper: started at wiring time
-    Whisper->>Model: load large-v3, int8, 8 threads, from the Hugging Face cache only
+    Whisper->>Model: load the whisper_model setting (large-v3 or large-v3-turbo), int8, 8 threads, from the cache only
     Whisper->>Core: ModelLoaded
     loop each job, one at a time, in order
         Core->>Whisper: transcribe(n, audio, language)
@@ -62,7 +62,9 @@ sequenceDiagram
 ```
 
 Jobs sent before the model has loaded wait in Whisper's queue. The core sends the next job only after the answer
-to the previous one (AD-8). The model is never downloaded here: setup does that (story 8).
+to the previous one (AD-8). The model is never downloaded here: setup does that (story 8). `whisper_model` is
+`large-v3` by default; `large-v3-turbo` is several times faster on a slow processor, with accuracy close to it
+(story 11b).
 
 ## Beeps
 

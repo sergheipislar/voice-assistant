@@ -64,6 +64,16 @@ def test_a_missing_model_stops_with_exit_code_2_asking_for_setup(tmp_path: Path,
     assert finished.stderr.strip() == "model not found, run setup"
 
 
+def test_only_the_chosen_model_counts_as_present(tmp_path: Path, display_name: str) -> None:
+    write_settings(tmp_path, f'model_folder = "{tmp_path / "models"}"\nwhisper_model = "large-v3-turbo"\n')
+    place_fake_model(tmp_path / "models", "large-v3")
+
+    finished = run_main(tmp_path, display_name)
+
+    assert finished.returncode == 2
+    assert finished.stderr.strip() == "model not found, run setup"
+
+
 def test_an_unknown_record_key_stops_the_start_with_exit_code_2(tmp_path: Path, display_name: str) -> None:
     write_settings(tmp_path, 'record_key = "ctrl+nosuchkey"\n')
     place_fake_model(tmp_path / ".cache" / "huggingface" / "hub")

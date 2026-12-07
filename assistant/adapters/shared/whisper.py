@@ -13,21 +13,28 @@ from faster_whisper.utils import download_model as find_downloaded_model
 from huggingface_hub.errors import LocalEntryNotFoundError
 
 from assistant.core.messages import InboxMessage, ModelLoaded, TextReady, TranscriptionFailed
+from assistant.core.settings import WhisperModelName
 
 logger = logging.getLogger(__name__)
 
-MODEL_NAME = "large-v3"
-# The repository and files faster-whisper's own `download_model` fetches for `MODEL_NAME`.
-MODEL_REPOSITORY = "Systran/faster-whisper-large-v3"
-# The folder Hugging Face keeps `MODEL_REPOSITORY` in, inside the model folder.
-MODEL_CACHE_FOLDER_NAME = "models--" + MODEL_REPOSITORY.replace("/", "--")
+# The repository of each model, used for the download, the presence check and loading alike, so they never look in
+# different folders; and the files faster-whisper's own `download_model` fetches.
+MODEL_REPOSITORIES: dict[WhisperModelName, str] = {
+    "large-v3": "Systran/faster-whisper-large-v3",
+    "large-v3-turbo": "mobiuslabsgmbh/faster-whisper-large-v3-turbo",
+}
 MODEL_FILES = ["config.json", "preprocessor_config.json", "model.bin", "tokenizer.json", "vocabulary.*"]
 
 
-def is_model_present(model_folder: Path) -> bool:
+def model_cache_folder_name(model_name: WhisperModelName) -> str:
+    """The folder Hugging Face keeps the model's repository in, inside the model folder."""
+    return "models--" + MODEL_REPOSITORIES[model_name].replace("/", "--")
+
+
+def is_model_present(model_folder: Path, model_name: WhisperModelName) -> bool:
     try:
         snapshot_folder = find_downloaded_model(
-            MODEL_NAME, local_files_only=True, cache_dir=str(model_folder.expanduser())
+            MODEL_REPOSITORIES[model_name], local_files_only=True, cache_dir=str(model_folder.expanduser())
         )
     except LocalEntryNotFoundError:
         return False
@@ -35,9 +42,11 @@ def is_model_present(model_folder: Path) -> bool:
     return (Path(snapshot_folder) / "model.bin").exists()
 
 
-def download_model(model_folder: Path) -> None:
+def download_model(model_folder: Path, model_name: WhisperModelName) -> None:
     """Downloads the model with Hugging Face's progress bar, which faster-whisper's own download hides."""
-    huggingface_hub.snapshot_download(MODEL_REPOSITORY, cache_dir=model_folder.expanduser(), allow_patterns=MODEL_FILES)
+    huggingface_hub.snapshot_download(
+        MODEL_REPOSITORIES[model_name], cache_dir=model_folder.expanduser(), allow_patterns=MODEL_FILES
+    )
 
 
 @dataclass(frozen=True)
@@ -49,10 +58,17 @@ class TranscriptionJob:
 
 class Whisper:
     def __init__(
-        self, inbox: queue.Queue[InboxMessage], model_folder: Path, compute_type: str, cpu_threads: int
+        self,
+        inbox: queue.Queue[InboxMessage],
+        model_folder: Path,
+        model_name: WhisperModelName,
+        *,
+        compute_type: str,
+        cpu_threads: int,
     ) -> None:
         self._inbox = inbox
         self._model_folder = model_folder.expanduser()
+        self._model_name = model_name
         self._compute_type = compute_type
         self._cpu_threads = cpu_threads
         self._jobs: queue.Queue[TranscriptionJob] = queue.Queue()
@@ -63,7 +79,7 @@ class Whisper:
     def run_forever(self) -> None:
         # Only from the model folder: the normal program never downloads anything (AD-12).
         model = WhisperModel(
-            MODEL_NAME,
+            MODEL_REPOSITORIES[self._model_name],
             compute_type=self._compute_type,
             cpu_threads=self._cpu_threads,
             download_root=str(self._model_folder),

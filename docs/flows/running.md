@@ -92,8 +92,9 @@ sequenceDiagram
     end
 ```
 
-A failed download (the work network refuses Hugging Face, story 9) prints the reason and says to copy the folder
-`models--Systran--faster-whisper-large-v3` by hand into `model_folder`; setup run again then finds it.
+A failed download (the work network refuses Hugging Face, story 9) prints the reason and says to copy the chosen
+model's folder (such as `models--Systran--faster-whisper-large-v3`) by hand into `model_folder`; setup run again then
+finds it.
 
 ### Ubuntu: a systemd user service
 

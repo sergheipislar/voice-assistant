@@ -5,8 +5,10 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Protocol
 
+from assistant.adapters.shared.whisper import model_cache_folder_name
 from assistant.core.events import OutgoingEvent
 from assistant.core.messages import InboxMessage, TimerFired
+from assistant.core.settings import WhisperModelName
 
 
 class ProcessEndedError(Exception):
@@ -130,10 +132,10 @@ class FakeListener:
         return events
 
 
-def place_fake_model(model_folder: Path) -> None:
+def place_fake_model(model_folder: Path, model_name: WhisperModelName = "large-v3") -> None:
     """The model in the Hugging Face cache layout, with an empty `model.bin`: enough for the model-present check, not
     to load it."""
-    repository_folder = model_folder / "models--Systran--faster-whisper-large-v3"
+    repository_folder = model_folder / model_cache_folder_name(model_name)
     (repository_folder / "refs").mkdir(parents=True)
     (repository_folder / "refs" / "main").write_text("fake-commit")
     (repository_folder / "snapshots" / "fake-commit").mkdir(parents=True)

@@ -20,17 +20,11 @@ from assistant.adapters.shared.microphone import Microphone
 from assistant.adapters.shared.popup import Popup
 from assistant.adapters.shared.settings_file import CannotRunError, InvalidSettingsError, load_settings
 from assistant.adapters.shared.supervisor import Supervisor
-from assistant.adapters.shared.whisper import (
-    MODEL_CACHE_FOLDER_NAME,
-    MODEL_NAME,
-    Whisper,
-    download_model,
-    is_model_present,
-)
+from assistant.adapters.shared.whisper import Whisper, download_model, is_model_present, model_cache_folder_name
 from assistant.core.loop import CoreLoop
 from assistant.core.messages import InboxMessage
 from assistant.core.ports import DeliveryPort, Ports
-from assistant.core.settings import Settings
+from assistant.core.settings import Settings, WhisperModelName
 
 if sys.platform == "win32":
     from assistant.adapters.windows.autostart import install_autostart, remove_autostart
@@ -90,10 +84,10 @@ def set_up(is_autostart_wanted: bool) -> None:
     except InvalidSettingsError as error:
         print(error, file=sys.stderr)
         sys.exit(2)
-    if is_model_present(settings.model_folder):
-        print(f"The model {MODEL_NAME} is already downloaded in {settings.model_folder.expanduser()}")
+    if is_model_present(settings.model_folder, settings.whisper_model):
+        print(f"The model {settings.whisper_model} is already downloaded in {settings.model_folder.expanduser()}")
     else:
-        download_or_explain(settings.model_folder)
+        download_or_explain(settings.model_folder, settings.whisper_model)
     if not is_autostart_wanted:
         return
     # The program of the environment running setup, so the login entry runs this project's copy.
@@ -103,17 +97,17 @@ def set_up(is_autostart_wanted: bool) -> None:
         install_autostart(Path(sys.prefix) / "bin" / "voice-assistant")
 
 
-def download_or_explain(model_folder: Path) -> None:
+def download_or_explain(model_folder: Path, model_name: WhisperModelName) -> None:
     """Ends setup with exit code 1 when the download fails, saying where to copy the model by hand instead."""
-    print(f"Downloading the model {MODEL_NAME} into {model_folder.expanduser()}")
+    print(f"Downloading the model {model_name} into {model_folder.expanduser()}")
     try:
-        download_model(model_folder)
+        download_model(model_folder, model_name)
     except Exception as error:
         # Whatever the network or the disk refused: setup only reports it.
         print(f"The download failed: {error}", file=sys.stderr)
         copy_folder = model_folder.expanduser()
         print(
-            f"Copy the folder {MODEL_CACHE_FOLDER_NAME} by hand into {copy_folder}, then run setup again.",
+            f"Copy the folder {model_cache_folder_name(model_name)} by hand into {copy_folder}, then run setup again.",
             file=sys.stderr,
         )
         sys.exit(1)
@@ -143,7 +137,7 @@ def start(supervisor: Supervisor, popup: Popup) -> None:
     settings = load_settings(SETTINGS_PATH)
     set_up_logging(settings.log_level, LOG_FOLDER)
     hold_single_copy_lock()
-    if not is_model_present(settings.model_folder):
+    if not is_model_present(settings.model_folder, settings.whisper_model):
         raise CannotRunError("model not found, run setup")
     release_keys, threads = wire_threads(settings, supervisor, popup)
     supervisor.release_keys_when_stopping(release_keys)
@@ -162,7 +156,7 @@ def wire_threads(
     clock = RealClock(inbox)
     system = wire_system_adapters(inbox, settings.record_key, supervisor)
     microphone = Microphone(inbox)
-    whisper = Whisper(inbox, settings.model_folder, "int8", 8)
+    whisper = Whisper(inbox, settings.model_folder, settings.whisper_model, compute_type="int8", cpu_threads=8)
     ports = Ports(clock=clock, microphone=microphone, recognizer=whisper, delivery=system.delivery)
     core_loop = CoreLoop(inbox, ports, settings)
     popup.listen(core_loop.events.subscribe(), settings.popup_position)

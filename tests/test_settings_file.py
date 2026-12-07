@@ -35,6 +35,7 @@ def test_missing_settings_file_gives_all_defaults(tmp_path: Path) -> None:
     assert settings.record_key == "ctrl+space"
     assert settings.popup_seconds == 5.0
     assert settings.popup_position == "bottom"
+    assert settings.whisper_model == "large-v3"
 
 
 def test_setting_in_the_file_overrides_its_default(tmp_path: Path) -> None:
@@ -88,6 +89,7 @@ def test_language_table_in_the_file_replaces_that_languages_defaults(tmp_path: P
         pytest.param('record_key = "cmd+r"\n', "record_key", id="unknown modifier"),
         pytest.param('record_key = "ctrl+"\n', "record_key", id="no key"),
         pytest.param('popup_position = "left"\n', "popup_position", id="wrong popup position"),
+        pytest.param('whisper_model = "small"\n', "whisper_model", id="model not offered"),
         pytest.param("popup_seconds = 0\n", "popup_seconds", id="zero popup seconds"),
         pytest.param('[commands.ro]\nnames = ["asistent"]\n', "commands.ro.undo", id="partial language table"),
         pytest.param('[commands.fr]\nnames = ["assistant"]\n', "commands.fr", id="language not offered"),

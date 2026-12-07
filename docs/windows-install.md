@@ -26,20 +26,34 @@ uv sync --managed-python
 
 A clone left from the machine check: `git switch master` and `git pull` in it, then `uv sync --managed-python`.
 
-## 3. Copy the model by hand
+## 3. Choose the model and copy it by hand
 
-On the Ubuntu laptop, copy the model's folder without its links, and pack it:
+The `whisper_model` setting picks the speech model: `large-v3` (the default, about 3 GB) or `large-v3-turbo` (about
+1.6 GB). On this laptop `large-v3` takes about 10 to 11 s for a short sentence; `large-v3-turbo` is several times
+faster, with accuracy close to it. For turbo, add this line to `%APPDATA%\voice-assistant\settings.toml`, creating
+the file if it doesn't exist:
 
-```bash
-mkdir -p ~/model-copy/models--Systran--faster-whisper-large-v3
-cd ~/.cache/huggingface/hub/models--Systran--faster-whisper-large-v3
-cp -rL refs snapshots ~/model-copy/models--Systran--faster-whisper-large-v3/
-cd ~/model-copy && zip -r0 model-copy.zip models--Systran--faster-whisper-large-v3
+```toml
+whisper_model = "large-v3-turbo"
 ```
 
-Bring `model-copy.zip` (about 3 GB) to the work laptop and unpack it so that the folder
-`models--Systran--faster-whisper-large-v3` sits inside `%USERPROFILE%\.cache\huggingface\hub` (or inside the folder
-of the `model_folder` setting, if `%APPDATA%\voice-assistant\settings.toml` sets one).
+On the Ubuntu laptop, in the project folder, download the chosen model if it isn't there yet (`large-v3` is), then
+copy its folder without links and pack it. For turbo:
+
+```bash
+uv run hf download mobiuslabsgmbh/faster-whisper-large-v3-turbo
+model=models--mobiuslabsgmbh--faster-whisper-large-v3-turbo
+mkdir -p ~/model-copy/$model
+cd ~/.cache/huggingface/hub/$model
+cp -rL refs snapshots ~/model-copy/$model/
+cd ~/model-copy && zip -r0 model-copy.zip $model
+```
+
+For `large-v3` the folder is `models--Systran--faster-whisper-large-v3`, and it needs no download.
+
+Bring `model-copy.zip` to the work laptop and unpack it so that the model's folder sits inside
+`%USERPROFILE%\.cache\huggingface\hub` (or inside the folder of the `model_folder` setting, if the settings file
+sets one).
 
 ## 4. Set up start at login
 

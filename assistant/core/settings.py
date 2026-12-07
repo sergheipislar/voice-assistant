@@ -21,6 +21,8 @@ type Seconds = Annotated[float, Field(gt=0, allow_inf_nan=False)]
 # The format is in AD-4. The keys adapter checks that the key exists.
 type RecordKey = Annotated[str, Field(pattern=r"(?i)^((ctrl|alt|shift|super)\+)*[^+\s]+$")]
 type PopupPosition = Literal["bottom", "top"]
+# `large-v3-turbo` is several times faster on a slow processor, with accuracy close to `large-v3` (story 11b).
+type WhisperModelName = Literal["large-v3", "large-v3-turbo"]
 
 
 class Commands(BaseModel):
@@ -53,3 +55,4 @@ class Settings(BaseModel):
     # Where `setup` downloads the Whisper model and the program loads it from. `~` is expanded by the adapter, as
     # the core reads no environment (spine, Consistency Conventions: Config).
     model_folder: Path = Path("~/.cache/huggingface/hub")
+    whisper_model: WhisperModelName = "large-v3"
